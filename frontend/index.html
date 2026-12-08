@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>大肥鱼方块深渊 · 2.5D Roguelike</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Top-Left Hero Status HUD -->
+    <div id="hud-top-left" class="hud-panel">
+      <div class="hero-header">
+        <div class="level-badge" id="hud-level">Lv.1</div>
+        <div class="hero-meta">
+          <div class="hero-title">🐋 大肥鱼</div>
+          <div class="floor-info" id="hud-biome">❄️ 冰雪星球 · 海拔 0m</div>
+        </div>
+      </div>
+
+      <div class="bar-group">
+        <div class="bar-label">
+          <span>❤️ 生命值</span>
+          <span id="hud-hp-text">150 / 150</span>
+        </div>
+        <div class="bar-track hp-track">
+          <div class="bar-fill hp-fill" id="hud-hp-bar" style="width: 100%"></div>
+        </div>
+      </div>
+
+      <div class="bar-group">
+        <div class="bar-label">
+          <span>✨ 经验值</span>
+          <span id="hud-xp-text">0 / 80</span>
+        </div>
+        <div class="bar-track xp-track">
+          <div class="bar-fill xp-fill" id="hud-xp-bar" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="stats-row">
+        <span class="stat-pill" title="绿宝石">💎 <b id="hud-gold">0</b></span>
+        <span class="stat-pill" title="击杀数">💀 <b id="hud-kills">0</b></span>
+        <span class="stat-pill" title="攻击力">⚔️ <b id="hud-atk">28</b></span>
+        <span class="stat-pill" title="移动速度">💨 <b id="hud-spd">100%</b></span>
+      </div>
+
+      <div id="active-buffs" class="buffs-row"></div>
+    </div>
+
+    <!-- Top-Center World Status, Boss Bar & Toasts -->
+    <div id="hud-top-center">
+      <div id="wave-banner" class="wave-banner">🌍 无尽方块世界 · 危险度 Lv.1 · 附近怪物: 0</div>
+      <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
+        <div class="boss-name" id="boss-name">监守巨像</div>
+        <div class="boss-track">
+          <div class="boss-fill" id="boss-hp-bar" style="width: 100%"></div>
+        </div>
+      </div>
+      <div id="toast-container"></div>
+    </div>
+
+    <!-- Top-Right Minimap & Controls -->
+    <div id="hud-top-right">
+      <div class="top-btn-row">
+        <span id="conn-badge" class="conn-badge connecting">🟡 连接后端中...</span>
+        <button id="btn-planet-map" class="top-btn planet-btn" title="返回宇宙星图切换星球">🪐 星球</button>
+        <button id="btn-gm-toggle" class="top-btn gm-btn" title="打开/关闭 GM 面板 (F1 / ~ / G)">
+          🛠️ GM 面板 <kbd>F1</kbd>
+        </button>
+        <button id="btn-pause" class="top-btn" title="暂停/继续 (P / Esc)">⏸️ 暂停</button>
+        <button id="btn-mute" class="top-btn" title="音效开关 (M)">🔊</button>
+      </div>
+
+      <div class="minimap-card hud-panel">
+        <div class="minimap-header">
+          <span>🗺️ 世界雷达</span>
+          <span id="minimap-coords">0, 0</span>
+        </div>
+        <canvas id="minimap-canvas" width="156" height="156"></canvas>
+        <div class="minimap-legend">
+          <span><i class="dot dot-player"></i>你</span>
+          <span><i class="dot dot-xp"></i>经验块</span>
+          <span><i class="dot dot-mob"></i>怪</span>
+          <span><i class="dot dot-chest"></i>宝箱</span>
+        </div>
+      </div>
+
+      <div class="controls-mini">
+        <span><kbd>WASD</kbd> 全图移动</span>
+        <span><kbd>Space</kbd> 跳跃上格子</span>
+        <span><kbd>左键</kbd>/<kbd>J</kbd> 发射1朵金莲</span>
+        <span><kbd>右键</kbd>/<kbd>K</kbd> 扇形多莲散射</span>
+        <span><kbd>1-5</kbd> 瞬移/加速/主动技</span>
+        <span><kbd>6</kbd>/<kbd>R</kbd> 召唤星际战舰大招</span>
+        <span><kbd>F1</kbd>/<kbd>~</kbd>/<kbd>G</kbd> GM与难度</span>
+      </div>
+    </div>
+
+    <!-- Bottom Minecraft Hotbar-Style Skill Bar -->
+    <div id="skill-bar-container">
+      <div id="skill-bar" class="skill-bar"></div>
+    </div>
+
+    <!-- Draggable GM Console -->
+    <aside id="gm-panel" class="gm-panel hidden">
+      <div class="gm-header" id="gm-drag-handle">
+        <div class="gm-title">🛠️ GM 创世控制台</div>
+        <div class="gm-header-actions">
+          <span class="gm-badge" id="gm-fps">60 FPS</span>
+          <button id="btn-gm-close" class="icon-btn" title="关闭 (F1 / ~)">✕</button>
+        </div>
+      </div>
+
+      <div class="gm-body">
+        <section class="gm-section">
+          <div class="gm-section-title">🎚️ 难度档位（大跨度实时切换）</div>
+          <div id="gm-difficulty-grid" class="gm-diff-grid"></div>
+          <div id="gm-diff-info" class="gm-diff-info"></div>
+        </section>
+
+        <section class="gm-section">
+          <div class="gm-section-title">核心开关</div>
+          <div class="gm-toggles">
+            <label class="gm-toggle"><input type="checkbox" id="gm-god" /><span>无敌模式</span></label>
+            <label class="gm-toggle"><input type="checkbox" id="gm-nocd" /><span>技能无CD</span></label>
+            <label class="gm-toggle"><input type="checkbox" id="gm-onehit" /><span>一击必杀</span></label>
+            <label class="gm-toggle"><input type="checkbox" id="gm-magnet" /><span>全图吸取</span></label>
+            <label class="gm-toggle"><input type="checkbox" id="gm-freeze" /><span>冻结怪物</span></label>
+            <label class="gm-toggle"><input type="checkbox" id="gm-infjump" /><span>无限连跳</span></label>
+            <label class="gm-toggle"><input type="checkbox" id="gm-debug" /><span>坐标网格</span></label>
+          </div>
+        </section>
+
+        <section class="gm-section">
+          <div class="gm-section-title">属性倍率</div>
+          <div class="gm-slider-row">
+            <span>移速倍率 <b id="gm-val-spd">1.0x</b></span>
+            <input type="range" id="gm-slider-spd" min="0.5" max="4" step="0.1" value="1" />
+          </div>
+          <div class="gm-slider-row">
+            <span>伤害倍率 <b id="gm-val-dmg">1.0x</b></span>
+            <input type="range" id="gm-slider-dmg" min="0.5" max="20" step="0.5" value="1" />
+          </div>
+          <div class="gm-slider-row">
+            <span>攻速倍率 <b id="gm-val-aspd">1.00x</b></span>
+            <input type="range" id="gm-slider-aspd" min="0.5" max="5" step="0.25" value="1" />
+          </div>
+          <div class="gm-slider-row">
+            <span>时间流速 <b id="gm-val-time">1.00x</b></span>
+            <input type="range" id="gm-slider-time" min="0.25" max="2.5" step="0.25" value="1" />
+          </div>
+        </section>
+
+        <section class="gm-section">
+          <div class="gm-section-title">角色与技能</div>
+          <div class="gm-btn-grid">
+            <button class="gm-action-btn" data-gm="heal">❤️ 瞬间满血</button>
+            <button class="gm-action-btn" data-gm="levelup">⬆️ 立即升级</button>
+            <button class="gm-action-btn" data-gm="draft">🃏 弹三选一</button>
+            <button class="gm-action-btn" data-gm="resetcd">⏱️ 刷新冷却</button>
+            <button class="gm-action-btn" data-gm="maxskills">✨ 技能满级</button>
+            <button class="gm-action-btn danger" data-gm="summon-ship">🚀 召唤星舰</button>
+            <button class="gm-action-btn" data-gm="gold">💎 +1000宝石</button>
+          </div>
+        </section>
+
+        <section class="gm-section">
+          <div class="gm-section-title">像素怪物刷怪与传送</div>
+          <div class="gm-btn-grid">
+            <button class="gm-action-btn" data-gm="spawn-pack">🎭 四面刷16怪</button>
+            <button class="gm-action-btn" data-gm="spawn-creeper">💥 刷自爆怪×3</button>
+            <button class="gm-action-btn" data-gm="spawn-skeleton">🏹 刷远程射手×3</button>
+            <button class="gm-action-btn" data-gm="spawn-enderman">🟣 刷瞬移怪×2</button>
+            <button class="gm-action-btn" data-gm="spawn-blaze">🔥 刷弹幕法师×2</button>
+            <button class="gm-action-btn accent" data-gm="spawn-xpblocks">🟩 刷10经验块</button>
+            <button class="gm-action-btn accent" data-gm="spawn-chest">📦 刷宝箱</button>
+            <button class="gm-action-btn danger" data-gm="spawn-boss">👹 召唤大Boss</button>
+            <button class="gm-action-btn danger" data-gm="killall">💥 秒杀全怪</button>
+            <button class="gm-action-btn accent" data-gm="planet-ice">❄️ 冰雪星球</button>
+            <button class="gm-action-btn accent" data-gm="planet-lava">🌋 岩浆星球</button>
+            <button class="gm-action-btn accent" data-gm="planet-jungle">🌿 丛林星球</button>
+            <button class="gm-action-btn accent" data-gm="planet-desert">🏜️ 沙漠星球</button>
+            <button class="gm-action-btn accent" data-gm="planet-ocean">🌊 水星球</button>
+          </div>
+        </section>
+
+        <section class="gm-section">
+          <div class="gm-section-title">世界重置</div>
+          <div class="gm-btn-grid">
+            <button class="gm-action-btn" data-gm="reset-multipliers">🔄 重置倍率</button>
+            <button class="gm-action-btn danger" data-gm="restart">🔁 重建新世界</button>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Roguelike 3-Choice Upgrade Modal -->
+    <div id="upgrade-modal" class="modal-backdrop hidden">
+      <div class="modal-card upgrade-modal-card">
+        <div class="modal-eyebrow">✨ 附魔台赐福 · 选择一项强化</div>
+        <h2 class="modal-title">力量觉醒</h2>
+        <div id="upgrade-choices" class="upgrade-choices"></div>
+        <div class="modal-hint">点击卡牌或按数字键 <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> 选择</div>
+      </div>
+    </div>
+
+    <!-- Start Overlay: Full-Bleed Milky Way Galaxy 5-Planet Selector -->
+    <div id="start-modal" class="galaxy-modal">
+      <div id="galaxy-stage" class="galaxy-stage">
+        <canvas id="galaxy-canvas"></canvas>
+
+        <!-- Minimal Transparent Floating Top Bar -->
+        <header class="galaxy-top-bar">
+          <div class="galaxy-brand">
+            <div class="galaxy-eyebrow">COSMIC 5-PLANET VOXEL ROGUELIKE</div>
+            <h1 class="galaxy-title">大肥鱼 · 星际方块深渊</h1>
+          </div>
+
+          <div class="galaxy-top-controls">
+            <div class="galaxy-name-field">
+              <label for="player-name-input">冒险者昵称</label>
+              <input id="player-name-input" type="text" maxlength="20" value="大肥鱼" placeholder="输入昵称" />
+            </div>
+            <button id="btn-galaxy-lb" class="galaxy-lb-btn" type="button" aria-expanded="false" aria-controls="leaderboard-popover">
+              🏆 战绩榜
+            </button>
+          </div>
+        </header>
+
+        <!-- Sleek Floating Leaderboard Popover -->
+        <div id="leaderboard-popover" class="leaderboard-popover hidden" role="dialog" aria-label="后端战绩排行榜">
+          <div class="lb-popover-header">
+            <span class="lb-title">🏆 后端战绩排行榜</span>
+            <button id="btn-galaxy-lb-close" class="icon-btn" type="button" title="关闭">✕</button>
+          </div>
+          <div id="leaderboard-list" class="lb-list"></div>
+        </div>
+
+        <!-- Subtle 1-Line Bottom Controls Hint -->
+        <footer class="galaxy-bottom-hint">
+          <span class="hint-lead">点击任意旋转星球跃迁降落</span>
+          <span class="hint-sep">|</span>
+          <span><kbd>WASD</kbd> 移动</span>
+          <span><kbd>Space</kbd> 跳跃</span>
+          <span><kbd>左键</kbd>/<kbd>J</kbd> 金莲</span>
+          <span><kbd>右键</kbd>/<kbd>K</kbd> 莲雨</span>
+          <span><kbd>1-5</kbd> 技能</span>
+          <span><kbd>6</kbd>/<kbd>R</kbd> 星舰大招</span>
+          <span><kbd>F1</kbd>/<kbd>G</kbd> GM</span>
+        </footer>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="gameover-modal" class="modal-backdrop hidden">
+      <div class="modal-card gameover-card">
+        <div class="modal-eyebrow danger-text">你阵亡了</div>
+        <h2 class="modal-title">方块世界等待你的归来</h2>
+        <div id="gameover-stats" class="gameover-stats"></div>
+        <div class="lb-box">
+          <div class="lb-title">🏆 战绩排行榜（已自动存档至后端）</div>
+          <div id="gameover-leaderboard" class="lb-list"></div>
+        </div>
+        <div class="gameover-actions">
+          <button id="btn-restart-game" class="primary-cta">🔁 重生再战</button>
+          <button id="btn-gameover-planets" class="secondary-cta">🪐 切换星球</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/assets_manifest.js"></script>
+  <script src="js/assets.js"></script>
+  <script src="js/heroRig.js"></script>
+  <script src="js/iso.js"></script>
+  <script src="js/worldCache.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/network.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/galaxyScene.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>

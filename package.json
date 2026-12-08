@@ -1,0 +1,9 @@
+{
+  "name": "roguelike-25d",
+  "version": "1.0.0",
+  "description": "2.5D Voxel Roguelike split into Frontend and Backend",
+  "scripts": {
+    "start": "npm --prefix backend start",
+    "dev": "npm --prefix backend run dev"
+  }
+}

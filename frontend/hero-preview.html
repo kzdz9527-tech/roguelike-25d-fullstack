@@ -1,0 +1,1508 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>大肥鱼 · 动画检视台 (HeroRig Studio)</title>
+  <style>
+    :root {
+      --bg-deep: #060914;
+      --bg-panel: #0d1426;
+      --bg-card: #131d36;
+      --bg-card-hover: #1b294a;
+      --border: #243356;
+      --border-active: #38bdf8;
+      --text-main: #f1f5f9;
+      --text-dim: #94a3b8;
+      --cyan: #38bdf8;
+      --violet: #c084fc;
+      --gold: #facc15;
+      --rose: #fb7185;
+      --emerald: #34d399;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg-deep);
+      color: var(--text-main);
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* Header */
+    .topbar {
+      height: 52px;
+      padding: 0 18px;
+      background: #0a1020;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      color: #f8fafc;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-dim);
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #131d36;
+      border: 1px solid var(--border);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .asset-status {
+      font-size: 12px;
+      color: var(--emerald);
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+    }
+
+    .asset-status.loading {
+      color: var(--gold);
+      background: rgba(250, 204, 21, 0.12);
+      border-color: rgba(250, 204, 21, 0.35);
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: 8px;
+      background: #172340;
+      border: 1px solid var(--border);
+      color: #e2e8f0;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+
+    .back-link:hover {
+      background: #1e3157;
+      border-color: var(--cyan);
+      color: #ffffff;
+    }
+
+    /* Main Workspace */
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* Stage Container */
+    .stage-wrap {
+      flex: 1;
+      position: relative;
+      background: radial-gradient(circle at 50% 45%, #111b36 0%, #070b17 70%, #040710 100%);
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    #stageCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    /* Live Telemetry HUD (Top-Left) */
+    .telemetry-hud {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      background: rgba(10, 16, 32, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      min-width: 245px;
+      pointer-events: none;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .hud-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    }
+
+    .hud-mode {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--cyan);
+    }
+
+    .hud-dir {
+      font-size: 11px;
+      color: var(--violet);
+      font-weight: 600;
+    }
+
+    .hud-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px 14px;
+      font-size: 12px;
+      font-family: Consolas, "Cascadia Code", monospace;
+    }
+
+    .hud-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .hud-k {
+      color: var(--text-dim);
+    }
+
+    .hud-v {
+      color: #f8fafc;
+      font-weight: 600;
+    }
+
+    .hud-v.air { color: var(--gold); }
+    .hud-v.ground { color: var(--emerald); }
+
+    /* Free Play Hint (Top-Right of Stage) */
+    .freeplay-hint {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 12px;
+      line-height: 1.6;
+      color: #cbd5e1;
+      max-width: 260px;
+      display: none;
+      pointer-events: none;
+    }
+
+    .freeplay-hint.visible {
+      display: block;
+    }
+
+    .freeplay-hint strong {
+      color: var(--cyan);
+      display: block;
+      margin-bottom: 4px;
+      font-size: 13px;
+    }
+
+    .kbd {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #f8fafc;
+      font-family: Consolas, monospace;
+      font-size: 11px;
+    }
+
+    /* Bottom Instant Trigger Bar */
+    .trigger-bar {
+      position: absolute;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: rgba(10, 16, 32, 0.94);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: calc(100% - 28px);
+    }
+
+    .trigger-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-dim);
+      letter-spacing: 0.5px;
+      margin-right: 2px;
+      text-transform: uppercase;
+    }
+
+    .trig-btn {
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid #2b3d66;
+      background: #16223e;
+      color: #f1f5f9;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s, background 0.15s, border-color 0.15s;
+    }
+
+    .trig-btn:hover {
+      background: #203259;
+      border-color: var(--cyan);
+    }
+
+    .trig-btn:active {
+      transform: scale(0.95);
+    }
+
+    .trig-btn.gold { border-color: rgba(250, 204, 21, 0.45); color: #fef08a; }
+    .trig-btn.violet { border-color: rgba(192, 132, 252, 0.45); color: #e9d5ff; }
+    .trig-btn.cyan { border-color: rgba(56, 189, 248, 0.45); color: #bae6fd; }
+    .trig-btn.rose { border-color: rgba(251, 113, 133, 0.45); color: #fecdd3; }
+
+    /* Right Control Sidebar */
+    .sidebar {
+      width: 340px;
+      background: var(--bg-panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      flex-shrink: 0;
+      padding: 14px;
+      gap: 14px;
+    }
+
+    .sidebar::-webkit-scrollbar {
+      width: 6px;
+    }
+    .sidebar::-webkit-scrollbar-thumb {
+      background: #243356;
+      border-radius: 3px;
+    }
+
+    .panel-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+
+    .panel-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-dim);
+      letter-spacing: 0.6px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Sliders */
+    .slider-group {
+      margin-bottom: 12px;
+    }
+
+    .slider-group:last-child {
+      margin-bottom: 0;
+    }
+
+    .slider-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      margin-bottom: 5px;
+    }
+
+    .slider-val {
+      font-family: Consolas, monospace;
+      color: var(--cyan);
+      font-weight: 700;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--cyan);
+      cursor: pointer;
+    }
+
+    .quick-pills {
+      display: flex;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .pill-btn {
+      flex: 1;
+      padding: 4px 0;
+      font-size: 11px;
+      font-family: Consolas, monospace;
+      background: #0d1529;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text-dim);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .pill-btn:hover, .pill-btn.active {
+      border-color: var(--cyan);
+      color: #ffffff;
+      background: #18294a;
+    }
+
+    /* Stage Controls Row */
+    .ctrl-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .ctrl-btn {
+      padding: 7px 6px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0d1529;
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .ctrl-btn:hover {
+      border-color: var(--cyan);
+      background: #172544;
+    }
+
+    .ctrl-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--cyan);
+      color: #ffffff;
+    }
+
+    .ctrl-btn.paused {
+      background: rgba(250, 204, 21, 0.18);
+      border-color: var(--gold);
+      color: #fef08a;
+    }
+
+    /* 12 Presets Grid */
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 7px;
+    }
+
+    .preset-btn {
+      text-align: left;
+      padding: 8px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0d1529;
+      color: #e2e8f0;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.08s;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .preset-btn:hover {
+      background: var(--bg-card-hover);
+      border-color: #47649e;
+    }
+
+    .preset-btn:active {
+      transform: scale(0.98);
+    }
+
+    .preset-btn.active {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(192, 132, 252, 0.16));
+      border-color: var(--cyan);
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+
+    .preset-num {
+      font-size: 10px;
+      font-family: Consolas, monospace;
+      color: var(--cyan);
+      font-weight: 700;
+    }
+
+    .preset-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: #f8fafc;
+      line-height: 1.25;
+    }
+
+    .preset-desc {
+      font-size: 10px;
+      color: var(--text-dim);
+      line-height: 1.25;
+    }
+
+    @media (max-width: 900px) {
+      .workspace {
+        flex-direction: column;
+      }
+      .sidebar {
+        width: 100%;
+        height: 44vh;
+        border-left: none;
+        border-top: 1px solid var(--border);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span class="brand-title">大肥鱼 · 骨骼动画检视台</span>
+        <span class="brand-sub">HeroRig 2.5D Inspector</span>
+      </div>
+      <div class="topbar-right">
+        <span id="assetStatus" class="asset-status loading">正在加载大肥鱼立绘...</span>
+        <a class="back-link" href="/">← 返回游戏</a>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <div class="stage-wrap" id="stageWrap">
+        <canvas id="stageCanvas"></canvas>
+
+        <!-- Live Telemetry Readout -->
+        <div class="telemetry-hud">
+          <div class="hud-header">
+            <span class="hud-mode" id="hudMode">1. 待机呼吸</span>
+            <span class="hud-dir" id="hudDir">IDLE</span>
+          </div>
+          <div class="hud-grid">
+            <div class="hud-row"><span class="hud-k">朝向</span><span class="hud-v" id="hudFacing">向右 →</span></div>
+            <div class="hud-row"><span class="hud-k">着地</span><span class="hud-v ground" id="hudGround">ON GROUND</span></div>
+            <div class="hud-row"><span class="hud-k">速度</span><span class="hud-v" id="hudSpeed">0.00</span></div>
+            <div class="hud-row"><span class="hud-k">vz</span><span class="hud-v" id="hudVz">0.00</span></div>
+            <div class="hud-row"><span class="hud-k">步幅</span><span class="hud-v" id="hudStride">0.00</span></div>
+            <div class="hud-row"><span class="hud-k">高度 z</span><span class="hud-v" id="hudZ">1.00</span></div>
+          </div>
+        </div>
+
+        <!-- Free Play Instructions -->
+        <div class="freeplay-hint" id="freePlayHint">
+          <strong>自由试玩控制</strong>
+          <div><span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span> 八向移动</div>
+          <div><span class="kbd">Space</span> 跳跃 / 空中二段跳翻滚</div>
+          <div><span class="kbd">Shift</span> 按住迅捷冲刺</div>
+          <div><span class="kbd">左键</span> 金莲单射 · <span class="kbd">右键</span> 扇形挥砍</div>
+        </div>
+
+        <!-- Instant Trigger Bar -->
+        <div class="trigger-bar">
+          <span class="trigger-label">即时触发</span>
+          <button class="trig-btn gold" data-trigger="lotusShot">单射</button>
+          <button class="trig-btn violet" data-trigger="lotusFan">扇形斩</button>
+          <button class="trig-btn cyan" data-trigger="jump">跳跃</button>
+          <button class="trig-btn cyan" data-trigger="doubleJump">二段跳</button>
+          <button class="trig-btn violet" data-trigger="cast">施法</button>
+          <button class="trig-btn rose" data-trigger="hurt">受击</button>
+        </div>
+      </div>
+
+      <!-- Right Sidebar -->
+      <aside class="sidebar">
+        <div class="panel-box">
+          <div class="panel-title">
+            <span>镜头与慢放控制</span>
+            <span id="simClock" style="font-family: Consolas, monospace; color: #64748b;">0.00s</span>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-row">
+              <span>检视缩放 (Zoom)</span>
+              <span class="slider-val" id="zoomVal">2.80x</span>
+            </div>
+            <input type="range" id="zoomSlider" min="1.0" max="4.5" step="0.05" value="2.8" />
+            <div class="quick-pills">
+              <button class="pill-btn" data-zoom="1.5">1.5x</button>
+              <button class="pill-btn active" data-zoom="2.8">2.8x</button>
+              <button class="pill-btn" data-zoom="3.8">3.8x</button>
+              <button class="pill-btn" data-zoom="4.5">4.5x</button>
+            </div>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-row">
+              <span>播放倍速 (Slow-Mo)</span>
+              <span class="slider-val" id="speedVal">1.00x</span>
+            </div>
+            <input type="range" id="speedSlider" min="0.15" max="1.5" step="0.05" value="1.0" />
+            <div class="quick-pills">
+              <button class="pill-btn" data-speed="0.25">0.25x</button>
+              <button class="pill-btn" data-speed="0.5">0.50x</button>
+              <button class="pill-btn active" data-speed="1.0">1.00x</button>
+              <button class="pill-btn" data-speed="1.5">1.50x</button>
+            </div>
+          </div>
+
+          <div class="ctrl-grid">
+            <button class="ctrl-btn" id="btnPause">暂停</button>
+            <button class="ctrl-btn" id="btnFlip">翻转朝向</button>
+            <button class="ctrl-btn active" id="btnMouseAim">鼠标瞄准</button>
+          </div>
+        </div>
+
+        <div class="panel-box" style="flex: 1;">
+          <div class="panel-title">
+            <span>12 组动作预设</span>
+            <span style="font-size: 11px; color: #64748b;">点击即切</span>
+          </div>
+          <div class="preset-grid" id="presetGrid"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Game Scripts (same order as index.html) -->
+  <script src="js/assets_manifest.js"></script>
+  <script src="js/assets.js"></script>
+  <script src="js/heroRig.js"></script>
+  <script src="js/iso.js"></script>
+
+  <script>
+    (function () {
+      // Load game assets (hero_fish.png, lotus.png, etc.)
+      if (window.ASSETS && typeof window.ASSETS.loadAll === 'function') {
+        window.ASSETS.loadAll();
+      }
+
+      const canvas = document.getElementById('stageCanvas');
+      const ctx = canvas.getContext('2d');
+      const stageWrap = document.getElementById('stageWrap');
+
+      const zoomSlider = document.getElementById('zoomSlider');
+      const zoomVal = document.getElementById('zoomVal');
+      const speedSlider = document.getElementById('speedSlider');
+      const speedVal = document.getElementById('speedVal');
+      const btnPause = document.getElementById('btnPause');
+      const btnFlip = document.getElementById('btnFlip');
+      const btnMouseAim = document.getElementById('btnMouseAim');
+      const presetGrid = document.getElementById('presetGrid');
+      const freePlayHint = document.getElementById('freePlayHint');
+      const assetStatus = document.getElementById('assetStatus');
+      const simClockEl = document.getElementById('simClock');
+
+      const hudMode = document.getElementById('hudMode');
+      const hudDir = document.getElementById('hudDir');
+      const hudFacing = document.getElementById('hudFacing');
+      const hudGround = document.getElementById('hudGround');
+      const hudSpeed = document.getElementById('hudSpeed');
+      const hudVz = document.getElementById('hudVz');
+      const hudStride = document.getElementById('hudStride');
+      const hudZ = document.getElementById('hudZ');
+
+      const PRESETS = [
+        { id: 'idle',        num: '01', name: '待机呼吸',      desc: '呼吸起伏 · 摆尾 · 瞄准' },
+        { id: 'run_right',   num: '02', name: '奔跑 · 向右',   desc: '双腿迈步 · 摆臂 · 扬尘' },
+        { id: 'run_left',    num: '03', name: '奔跑 · 向左',   desc: '左向奔跑 · 镜像骨骼' },
+        { id: 'auto_8dir',   num: '04', name: '八向自动巡跑',  desc: '8方向循环 · 转身挤压' },
+        { id: 'haste_dash',  num: '05', name: '迅捷冲刺',      desc: '前倾疾跑 · 疾风残影' },
+        { id: 'jump_cycle',  num: '06', name: '跳跃落地循环',  desc: '起跳 · 滞空 · 落地压扁' },
+        { id: 'double_jump', num: '07', name: '二段跳 360°',   desc: '空中团身 360° 翻滚' },
+        { id: 'run_shot',    num: '08', name: '跑动单射金莲',  desc: '上下半身分离射击' },
+        { id: 'fan_slash',   num: '09', name: '扇形挥砍',      desc: '紫刀交替大弧斩击' },
+        { id: 'cast_skill',  num: '10', name: '技能施法',      desc: 'nova / lance / meteor' },
+        { id: 'hurt',        num: '11', name: '受击后仰',      desc: '后仰硬直 + 受击闪白' },
+        { id: 'free_play',   num: '12', name: '自由试玩模式',  desc: 'WASD + Space + 鼠标攻击' }
+      ];
+
+      const DIRS_8 = [
+        { label: '→ 右 (E)',    sx:  1, sy:  0 },
+        { label: '↘ 右下 (SE)', sx:  0.707, sy:  0.707 },
+        { label: '↓ 下 (S)',    sx:  0, sy:  1 },
+        { label: '↙ 左下 (SW)', sx: -0.707, sy:  0.707 },
+        { label: '← 左 (W)',    sx: -1, sy:  0 },
+        { label: '↖ 左上 (NW)', sx: -0.707, sy: -0.707 },
+        { label: '↑ 上 (N)',    sx:  0, sy: -1 },
+        { label: '↗ 右上 (NE)', sx:  0.707, sy: -0.707 }
+      ];
+
+      const GRAVITY = 28;
+      const GROUND_Z = 1.0;
+
+      // Studio state
+      let zoom = 2.8;
+      let playbackSpeed = 1.0;
+      let paused = false;
+      let mouseAimFollow = true;
+      let activePreset = 'idle';
+      let simTime = 0;
+      let presetTimer = 0;
+      let actionCooldown = 0;
+      let castCycleIdx = 0;
+      let jumpPhaseTimer = 0;
+      let doubleJumpDone = false;
+      let airJumpsLeft = 1;
+
+      // Mouse & keyboard state
+      let viewW = 900;
+      let viewH = 600;
+      let dpr = Math.min(2, window.devicePixelRatio || 1);
+      let mouseX = viewW * 0.65;
+      let mouseY = viewH * 0.55;
+      let mouseInside = false;
+      const keys = Object.create(null);
+
+      // Camera in virtual isometric space
+      const cam = { x: 0, y: 0 };
+
+      // Player state matching HeroRig's exact expected shape
+      const player = {
+        x: 0,
+        y: 0,
+        z: GROUND_Z,
+        groundZ: GROUND_Z,
+        vz: 0,
+        onGround: true,
+        moving: false,
+        facingLeft: false,
+        aimX: 1,
+        aimY: -1,
+        squash: 0,
+        hasteTimer: 0,
+        invulnTimer: 0,
+        hitFlash: 0
+      };
+
+      // Local dust particles & light action FX
+      const dustParticles = [];
+      const fxList = [];
+
+      function spawnDust(wx, wy, wz, color, count) {
+        const n = count || 2;
+        for (let i = 0; i < n; i++) {
+          dustParticles.push({
+            x: wx + (Math.random() - 0.5) * 0.24,
+            y: wy + (Math.random() - 0.5) * 0.24,
+            z: wz + 0.04,
+            vx: (Math.random() - 0.5) * 1.1,
+            vy: (Math.random() - 0.5) * 1.1,
+            vz: 0.5 + Math.random() * 1.0,
+            life: 0.34 + Math.random() * 0.22,
+            maxLife: 0.56,
+            r: 2.2 + Math.random() * 2.0,
+            color: color || '#e2e8f0'
+          });
+        }
+      }
+
+      function spawnFx(type) {
+        const aimLen = Math.hypot(player.aimX, player.aimY) || 1;
+        const ax = player.aimX / aimLen;
+        const ay = player.aimY / aimLen;
+        if (type === 'lotusShot') {
+          fxList.push({
+            type: 'shot',
+            x: player.x + ax * 0.35,
+            y: player.y + ay * 0.35,
+            z: player.z + 0.85,
+            vx: ax * 8.5,
+            vy: ay * 8.5,
+            life: 0.36,
+            maxLife: 0.36
+          });
+        } else if (type === 'lotusFan') {
+          fxList.push({
+            type: 'slash',
+            x: player.x,
+            y: player.y,
+            z: player.z + 0.85,
+            ax,
+            ay,
+            dir: window.HeroRig ? window.HeroRig.state.slashDir : 1,
+            life: 0.26,
+            maxLife: 0.26
+          });
+        } else if (type === 'cast') {
+          fxList.push({
+            type: 'castRing',
+            x: player.x,
+            y: player.y,
+            z: player.groundZ,
+            life: 0.45,
+            maxLife: 0.45
+          });
+        }
+      }
+
+      // Convert desired screen-space velocity (px/s) into world (vx, vy)
+      function screenVelToWorld(scrVx, scrVy) {
+        return {
+          vx: (scrVx / 32 + scrVy / 16) * 0.5,
+          vy: (scrVy / 16 - scrVx / 32) * 0.5
+        };
+      }
+
+      function triggerJump(forceDouble) {
+        if (forceDouble) {
+          if (player.onGround) {
+            player.z = GROUND_Z + 0.55;
+            player.onGround = false;
+          }
+          if (window.HeroRig) window.HeroRig.onAction('jump', player);
+          player.vz = 8.9;
+          airJumpsLeft = 0;
+          spawnDust(player.x, player.y, player.z, '#bae6fd', 5);
+          return;
+        }
+        if (player.onGround) {
+          player.onGround = false;
+          player.vz = 9.2;
+          player.squash = 0;
+          airJumpsLeft = 1;
+          if (window.HeroRig) window.HeroRig.onAction('jump', player);
+          spawnDust(player.x, player.y, GROUND_Z, '#e2e8f0', 4);
+        } else if (airJumpsLeft > 0) {
+          airJumpsLeft--;
+          if (window.HeroRig) window.HeroRig.onAction('jump', player);
+          player.vz = 8.8;
+          spawnDust(player.x, player.y, player.z, '#bae6fd', 5);
+        }
+      }
+
+      function triggerAction(kind) {
+        if (!window.HeroRig) return;
+        switch (kind) {
+          case 'lotusShot':
+            window.HeroRig.onAction('lotusShot', player);
+            spawnFx('lotusShot');
+            break;
+          case 'lotusFan':
+            window.HeroRig.onAction('lotusFan', player);
+            spawnFx('lotusFan');
+            break;
+          case 'jump':
+            triggerJump(false);
+            break;
+          case 'doubleJump':
+            triggerJump(true);
+            break;
+          case 'cast': {
+            const skills = ['nova', 'lance', 'meteor'];
+            const sName = skills[castCycleIdx % skills.length];
+            castCycleIdx++;
+            window.HeroRig.onAction(sName, player);
+            spawnFx('cast');
+            break;
+          }
+          case 'hurt':
+            window.HeroRig.onAction('playerHit', player);
+            player.hitFlash = 0.16;
+            break;
+          default:
+            break;
+        }
+      }
+
+      function setFacing(left) {
+        player.facingLeft = !!left;
+        if (!mouseAimFollow || !mouseInside) {
+          // Point aim forward in screen space
+          const wv = screenVelToWorld(player.facingLeft ? -120 : 120, 0);
+          player.aimX = wv.vx;
+          player.aimY = wv.vy;
+        }
+      }
+
+      function selectPreset(id) {
+        activePreset = id;
+        presetTimer = 0;
+        actionCooldown = 0.15;
+        jumpPhaseTimer = 0.15;
+        doubleJumpDone = false;
+
+        // Reset vertical state cleanly when switching presets
+        player.z = GROUND_Z;
+        player.groundZ = GROUND_Z;
+        player.vz = 0;
+        player.onGround = true;
+        player.squash = 0;
+        player.hasteTimer = (id === 'haste_dash') ? 99 : 0;
+        player.invulnTimer = 0;
+        player.hitFlash = 0;
+        player.moving = false;
+        airJumpsLeft = 1;
+
+        if (id === 'run_right') setFacing(false);
+        if (id === 'run_left') setFacing(true);
+
+        if (window.HeroRig) {
+          window.HeroRig.reset();
+          window.HeroRig.state.prevX = player.x;
+          window.HeroRig.state.prevY = player.y;
+          window.HeroRig.state.prevFacingLeft = player.facingLeft;
+          window.HeroRig.state.hasPrev = true;
+        }
+
+        // Update UI buttons
+        const btns = presetGrid.querySelectorAll('.preset-btn');
+        btns.forEach((b) => {
+          b.classList.toggle('active', b.dataset.preset === id);
+        });
+        freePlayHint.classList.toggle('visible', id === 'free_play');
+
+        const meta = PRESETS.find((p) => p.id === id);
+        if (meta) {
+          hudMode.textContent = `${Number(meta.num)}. ${meta.name}`;
+        }
+      }
+
+      // Build 12 preset buttons
+      PRESETS.forEach((p) => {
+        const btn = document.createElement('button');
+        btn.className = 'preset-btn' + (p.id === activePreset ? ' active' : '');
+        btn.dataset.preset = p.id;
+        btn.innerHTML =
+          `<span class="preset-num">#${p.num}</span>` +
+          `<span class="preset-name">${p.name}</span>` +
+          `<span class="preset-desc">${p.desc}</span>`;
+        btn.addEventListener('click', () => selectPreset(p.id));
+        presetGrid.appendChild(btn);
+      });
+
+      // Bind sliders & quick pills
+      function applyZoom(v) {
+        zoom = Math.max(1.0, Math.min(4.5, v));
+        zoomSlider.value = String(zoom);
+        zoomVal.textContent = zoom.toFixed(2) + 'x';
+        document.querySelectorAll('[data-zoom]').forEach((el) => {
+          el.classList.toggle('active', Math.abs(parseFloat(el.dataset.zoom) - zoom) < 0.06);
+        });
+      }
+
+      function applySpeed(v) {
+        playbackSpeed = Math.max(0.15, Math.min(1.5, v));
+        speedSlider.value = String(playbackSpeed);
+        speedVal.textContent = playbackSpeed.toFixed(2) + 'x';
+        document.querySelectorAll('[data-speed]').forEach((el) => {
+          el.classList.toggle('active', Math.abs(parseFloat(el.dataset.speed) - playbackSpeed) < 0.04);
+        });
+      }
+
+      zoomSlider.addEventListener('input', () => applyZoom(parseFloat(zoomSlider.value)));
+      speedSlider.addEventListener('input', () => applySpeed(parseFloat(speedSlider.value)));
+
+      document.querySelectorAll('[data-zoom]').forEach((el) => {
+        el.addEventListener('click', () => applyZoom(parseFloat(el.dataset.zoom)));
+      });
+      document.querySelectorAll('[data-speed]').forEach((el) => {
+        el.addEventListener('click', () => applySpeed(parseFloat(el.dataset.speed)));
+      });
+
+      btnPause.addEventListener('click', () => {
+        paused = !paused;
+        btnPause.textContent = paused ? '继续' : '暂停';
+        btnPause.classList.toggle('paused', paused);
+      });
+
+      btnFlip.addEventListener('click', () => {
+        if (activePreset === 'run_right') {
+          selectPreset('run_left');
+          return;
+        }
+        if (activePreset === 'run_left') {
+          selectPreset('run_right');
+          return;
+        }
+        setFacing(!player.facingLeft);
+      });
+
+      btnMouseAim.addEventListener('click', () => {
+        mouseAimFollow = !mouseAimFollow;
+        btnMouseAim.classList.toggle('active', mouseAimFollow);
+        if (!mouseAimFollow) {
+          const wv = screenVelToWorld(player.facingLeft ? -120 : 120, 0);
+          player.aimX = wv.vx;
+          player.aimY = wv.vy;
+        }
+      });
+
+      // Instant Trigger Bar
+      document.querySelectorAll('[data-trigger]').forEach((el) => {
+        el.addEventListener('click', () => triggerAction(el.dataset.trigger));
+      });
+
+      // Canvas mouse events
+      canvas.addEventListener('mousemove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        mouseX = e.clientX - rect.left;
+        mouseY = e.clientY - rect.top;
+        mouseInside = true;
+      });
+      canvas.addEventListener('mouseleave', () => {
+        mouseInside = false;
+      });
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button === 0) {
+          triggerAction('lotusShot');
+        } else if (e.button === 2) {
+          triggerAction('lotusFan');
+        }
+      });
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      // Wheel zoom on canvas
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.2 : -0.2;
+        applyZoom(zoom + delta);
+      }, { passive: false });
+
+      // Keyboard events (for Free Play + Space pause/jump)
+      window.addEventListener('keydown', (e) => {
+        const code = e.code;
+        if (code === 'Space') {
+          e.preventDefault();
+          if (activePreset === 'free_play') {
+            triggerJump(false);
+          } else {
+            btnPause.click();
+          }
+          return;
+        }
+        keys[code] = true;
+      });
+      window.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+      });
+
+      // Resize observer
+      function resizeCanvas() {
+        const rect = stageWrap.getBoundingClientRect();
+        viewW = Math.max(320, Math.floor(rect.width));
+        viewH = Math.max(240, Math.floor(rect.height));
+        dpr = Math.min(2, window.devicePixelRatio || 1);
+        canvas.width = Math.floor(viewW * dpr);
+        canvas.height = Math.floor(viewH * dpr);
+      }
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      // Update simulation step
+      function stepSim(dt) {
+        simTime += dt;
+        presetTimer += dt;
+
+        // Decay hitFlash & squash
+        if (player.hitFlash > 0) player.hitFlash = Math.max(0, player.hitFlash - dt);
+        if (player.squash > 0) player.squash = Math.max(0, player.squash - dt * 4.2);
+
+        let scrVx = 0;
+        let scrVy = 0;
+        let dirLabel = 'IDLE';
+
+        switch (activePreset) {
+          case 'idle':
+            player.moving = false;
+            player.hasteTimer = 0;
+            dirLabel = 'IDLE';
+            break;
+
+          case 'run_right':
+            scrVx = 205;
+            scrVy = 0;
+            player.moving = true;
+            player.facingLeft = false;
+            player.hasteTimer = 0;
+            dirLabel = '→ RUN RIGHT';
+            break;
+
+          case 'run_left':
+            scrVx = -205;
+            scrVy = 0;
+            player.moving = true;
+            player.facingLeft = true;
+            player.hasteTimer = 0;
+            dirLabel = '← RUN LEFT';
+            break;
+
+          case 'auto_8dir': {
+            const idx = Math.floor(presetTimer / 1.35) % DIRS_8.length;
+            const d = DIRS_8[idx];
+            const spd = 200;
+            scrVx = d.sx * spd;
+            scrVy = d.sy * spd;
+            player.moving = true;
+            player.hasteTimer = 0;
+            if (d.sx < -0.1) player.facingLeft = true;
+            else if (d.sx > 0.1) player.facingLeft = false;
+            dirLabel = d.label;
+            break;
+          }
+
+          case 'haste_dash': {
+            const sign = player.facingLeft ? -1 : 1;
+            scrVx = sign * 295;
+            scrVy = 0;
+            player.moving = true;
+            player.hasteTimer = 1.5;
+            dirLabel = sign > 0 ? '⚡ DASH RIGHT' : '⚡ DASH LEFT';
+            break;
+          }
+
+          case 'jump_cycle':
+            player.moving = false;
+            player.hasteTimer = 0;
+            if (player.onGround) {
+              jumpPhaseTimer -= dt;
+              if (jumpPhaseTimer <= 0) {
+                triggerJump(false);
+                jumpPhaseTimer = 0.42;
+              }
+            }
+            dirLabel = player.onGround ? (player.squash > 0.08 ? 'LAND SQUASH' : 'READY') : (player.vz > 1.5 ? 'ASCENT' : (player.vz < -1.5 ? 'FALLING' : 'APEX'));
+            break;
+
+          case 'double_jump':
+            player.moving = false;
+            player.hasteTimer = 0;
+            if (player.onGround) {
+              doubleJumpDone = false;
+              jumpPhaseTimer -= dt;
+              if (jumpPhaseTimer <= 0) {
+                player.onGround = false;
+                player.vz = 8.4;
+                player.squash = 0;
+                if (window.HeroRig) window.HeroRig.onAction('jump', player);
+                spawnDust(player.x, player.y, GROUND_Z, '#e2e8f0', 4);
+                jumpPhaseTimer = 0.45;
+              }
+            } else if (!doubleJumpDone && player.vz < 1.2) {
+              doubleJumpDone = true;
+              triggerJump(true);
+            }
+            dirLabel = (window.HeroRig && window.HeroRig.state.airSpin > 0.05) ? '360° AIR SPIN' : (player.onGround ? 'LAND' : 'AIRBORNE');
+            break;
+
+          case 'run_shot': {
+            const sign = player.facingLeft ? -1 : 1;
+            scrVx = sign * 195;
+            scrVy = 0;
+            player.moving = true;
+            player.hasteTimer = 0;
+            actionCooldown -= dt;
+            if (actionCooldown <= 0) {
+              triggerAction('lotusShot');
+              actionCooldown = 0.56;
+            }
+            dirLabel = 'RUN + LOTUS SHOT';
+            break;
+          }
+
+          case 'fan_slash':
+            player.moving = false;
+            player.hasteTimer = 0;
+            actionCooldown -= dt;
+            if (actionCooldown <= 0) {
+              triggerAction('lotusFan');
+              actionCooldown = 0.92;
+            }
+            dirLabel = 'KATANA FAN SLASH';
+            break;
+
+          case 'cast_skill':
+            player.moving = false;
+            player.hasteTimer = 0;
+            actionCooldown -= dt;
+            if (actionCooldown <= 0) {
+              triggerAction('cast');
+              actionCooldown = 1.15;
+            }
+            dirLabel = 'SKILL CAST';
+            break;
+
+          case 'hurt':
+            player.moving = false;
+            player.hasteTimer = 0;
+            actionCooldown -= dt;
+            if (actionCooldown <= 0) {
+              triggerAction('hurt');
+              actionCooldown = 1.05;
+            }
+            dirLabel = 'HIT RECOIL';
+            break;
+
+          case 'free_play': {
+            let ix = 0;
+            let iy = 0;
+            if (keys.KeyA || keys.ArrowLeft) ix -= 1;
+            if (keys.KeyD || keys.ArrowRight) ix += 1;
+            if (keys.KeyW || keys.ArrowUp) iy -= 1;
+            if (keys.KeyS || keys.ArrowDown) iy += 1;
+            const mag = Math.hypot(ix, iy);
+            const dashing = !!(keys.ShiftLeft || keys.ShiftRight);
+            player.hasteTimer = dashing ? 0.5 : 0;
+            if (mag > 0) {
+              const spd = dashing ? 290 : 200;
+              scrVx = (ix / mag) * spd;
+              scrVy = (iy / mag) * spd;
+              player.moving = true;
+              if (ix < 0) player.facingLeft = true;
+              else if (ix > 0) player.facingLeft = false;
+              dirLabel = dashing ? 'FREE DASH' : 'FREE RUN';
+            } else {
+              player.moving = false;
+              dirLabel = player.onGround ? 'FREE IDLE' : 'FREE AIR';
+            }
+            break;
+          }
+        }
+
+        // Apply world-space horizontal motion
+        if (scrVx !== 0 || scrVy !== 0) {
+          const wv = screenVelToWorld(scrVx, scrVy);
+          player.x += wv.vx * dt;
+          player.y += wv.vy * dt;
+        }
+
+        // Apply vertical jump/gravity physics
+        if (!player.onGround) {
+          player.vz -= GRAVITY * dt;
+          player.z += player.vz * dt;
+          if (player.z <= GROUND_Z) {
+            player.z = GROUND_Z;
+            player.vz = 0;
+            player.onGround = true;
+            player.squash = 0.88;
+            airJumpsLeft = 1;
+            spawnDust(player.x, player.y, GROUND_Z, '#e2e8f0', 5);
+          }
+        }
+
+        // Camera smoothly tracks hero feet at studio center
+        const vw = viewW / zoom;
+        const vh = viewH / zoom;
+        const targetCamX = (player.x - player.y) * 32;
+        const targetCamY = (player.x + player.y) * 16 - GROUND_Z * 26 - vh * 0.14;
+        if (activePreset === 'free_play') {
+          const follow = 1 - Math.exp(-10 * dt);
+          cam.x += (targetCamX - cam.x) * follow;
+          cam.y += (targetCamY - cam.y) * follow;
+        } else {
+          cam.x = targetCamX;
+          cam.y = targetCamY;
+        }
+
+        // Update aim vector
+        if (mouseAimFollow && mouseInside && window.ISO) {
+          const worldMouse = window.ISO.unproject(mouseX / zoom, mouseY / zoom, player.z, cam, vw, vh);
+          const dax = worldMouse.x - player.x;
+          const day = worldMouse.y - player.y;
+          const dLen = Math.hypot(dax, day);
+          if (dLen > 0.05) {
+            player.aimX = dax / dLen;
+            player.aimY = day / dLen;
+          }
+          // In stationary presets, optionally face mouse X
+          if (!player.moving && (activePreset === 'idle' || activePreset === 'fan_slash' || activePreset === 'cast_skill' || activePreset === 'free_play')) {
+            const heroScr = window.ISO.project(player.x, player.y, player.z, cam, vw, vh);
+            if (Math.abs(mouseX / zoom - heroScr.x) > 10) {
+              player.facingLeft = (mouseX / zoom) < heroScr.x;
+            }
+          }
+        } else {
+          const forward = screenVelToWorld(player.facingLeft ? -140 : 140, 0);
+          player.aimX = forward.vx;
+          player.aimY = forward.vy;
+        }
+
+        // Drive singleton HeroRig.update
+        if (window.HeroRig) {
+          window.HeroRig.update(player, dt, simTime, spawnDust);
+        }
+
+        // Update local dust particles
+        for (let i = dustParticles.length - 1; i >= 0; i--) {
+          const d = dustParticles[i];
+          d.life -= dt;
+          if (d.life <= 0) {
+            dustParticles.splice(i, 1);
+            continue;
+          }
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+          d.z += d.vz * dt;
+          d.vz -= 2.2 * dt;
+          if (d.z < GROUND_Z) d.z = GROUND_Z;
+        }
+
+        // Update local action FX
+        for (let i = fxList.length - 1; i >= 0; i--) {
+          const fx = fxList[i];
+          fx.life -= dt;
+          if (fx.life <= 0) {
+            fxList.splice(i, 1);
+            continue;
+          }
+          if (fx.type === 'shot') {
+            fx.x += fx.vx * dt;
+            fx.y += fx.vy * dt;
+          }
+        }
+
+        // Update live telemetry HUD
+        hudDir.textContent = dirLabel;
+        hudFacing.textContent = player.facingLeft ? '← 向左' : '向右 →';
+        hudGround.textContent = player.onGround ? 'ON GROUND' : 'AIRBORNE';
+        hudGround.className = 'hud-v ' + (player.onGround ? 'ground' : 'air');
+        const rigState = window.HeroRig ? window.HeroRig.state : null;
+        hudSpeed.textContent = rigState ? rigState.speedNorm.toFixed(2) : '0.00';
+        hudVz.textContent = player.vz.toFixed(2);
+        hudStride.textContent = rigState ? rigState.strideAmp.toFixed(2) : '0.00';
+        hudZ.textContent = player.z.toFixed(2);
+        simClockEl.textContent = simTime.toFixed(2) + 's';
+      }
+
+      // Draw isometric studio floor grid around player
+      function drawStudioFloor(vw, vh) {
+        const ISO = window.ISO;
+        if (!ISO) return;
+
+        // Soft studio spotlight ellipse under character
+        const centerPos = ISO.project(player.x, player.y, GROUND_Z, cam, vw, vh);
+        const spot = ctx.createRadialGradient(centerPos.x, centerPos.y, 6, centerPos.x, centerPos.y, 130);
+        spot.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+        spot.addColorStop(0.55, 'rgba(139, 92, 246, 0.06)');
+        spot.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = spot;
+        ctx.beginPath();
+        ctx.ellipse(centerPos.x, centerPos.y, 140, 74, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const cx = Math.floor(player.x);
+        const cy = Math.floor(player.y);
+        const radius = 8;
+
+        ctx.lineWidth = 1 / Math.max(1, zoom * 0.55);
+
+        for (let ix = cx - radius; ix <= cx + radius; ix++) {
+          for (let iy = cy - radius; iy <= cy + radius; iy++) {
+            const dist = Math.hypot(ix - player.x, iy - player.y);
+            if (dist > radius + 0.5) continue;
+            const alpha = Math.max(0, 1 - dist / (radius + 0.6));
+
+            const p0 = ISO.project(ix, iy, GROUND_Z, cam, vw, vh);
+            const p1 = ISO.project(ix + 1, iy, GROUND_Z, cam, vw, vh);
+            const p2 = ISO.project(ix + 1, iy + 1, GROUND_Z, cam, vw, vh);
+            const p3 = ISO.project(ix, iy + 1, GROUND_Z, cam, vw, vh);
+
+            const checker = ((ix + iy) & 1) === 0;
+            ctx.fillStyle = checker
+              ? `rgba(30, 48, 86, ${(alpha * 0.34).toFixed(3)})`
+              : `rgba(18, 28, 54, ${(alpha * 0.28).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.lineTo(p3.x, p3.y);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.strokeStyle = `rgba(96, 165, 250, ${(alpha * 0.22).toFixed(3)})`;
+            ctx.stroke();
+          }
+        }
+
+        // Studio reference ring at feet ground plane
+        ISO.drawGroundRing(ctx, player.x, player.y, GROUND_Z, 0.92, cam, vw, vh, 'rgba(56, 189, 248, 0.22)', 1 / zoom * 1.4, null);
+      }
+
+      function drawDust(vw, vh) {
+        const ISO = window.ISO;
+        if (!ISO) return;
+        for (let i = 0; i < dustParticles.length; i++) {
+          const d = dustParticles[i];
+          const pos = ISO.project(d.x, d.y, d.z, cam, vw, vh);
+          const a = Math.max(0, d.life / d.maxLife);
+          ctx.fillStyle = d.color;
+          ctx.globalAlpha = a * 0.78;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, d.r * (0.5 + a * 0.6), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function drawFx(vw, vh) {
+        const ISO = window.ISO;
+        if (!ISO) return;
+        for (let i = 0; i < fxList.length; i++) {
+          const fx = fxList[i];
+          const t = 1 - fx.life / fx.maxLife;
+          if (fx.type === 'shot') {
+            const pos = ISO.project(fx.x, fx.y, fx.z, cam, vw, vh);
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, 1 - t);
+            if (window.ASSETS && window.ASSETS.lotusReady && window.ASSETS.lotusImg) {
+              ctx.translate(pos.x, pos.y);
+              ctx.rotate(t * 9);
+              ctx.drawImage(window.ASSETS.lotusImg, -9, -9, 18, 18);
+            } else {
+              ctx.fillStyle = '#facc15';
+              ctx.beginPath();
+              ctx.arc(pos.x, pos.y, 4.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          } else if (fx.type === 'slash') {
+            const p0 = ISO.project(fx.x, fx.y, fx.z, cam, vw, vh);
+            const p1 = ISO.project(fx.x + fx.ax, fx.y + fx.ay, fx.z, cam, vw, vh);
+            const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+            ctx.save();
+            ctx.translate(p0.x, p0.y);
+            ctx.strokeStyle = `rgba(216, 180, 254, ${(1 - t) * 0.85})`;
+            ctx.lineWidth = 3.2 * (1 - t * 0.5);
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(0, 0, 26 + t * 14, ang - 0.95, ang + 0.95);
+            ctx.stroke();
+            ctx.restore();
+          } else if (fx.type === 'castRing') {
+            ISO.drawGroundRing(
+              ctx,
+              fx.x,
+              fx.y,
+              fx.z,
+              0.45 + t * 1.4,
+              cam,
+              vw,
+              vh,
+              `rgba(192, 132, 252, ${((1 - t) * 0.9).toFixed(2)})`,
+              2.2,
+              null
+            );
+          }
+        }
+      }
+
+      function render() {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const vw = viewW / zoom;
+        const vh = viewH / zoom;
+
+        ctx.save();
+        ctx.scale(dpr * zoom, dpr * zoom);
+
+        // 1. Isometric studio floor
+        drawStudioFloor(vw, vh);
+
+        // 2. Footstep dust puffs
+        drawDust(vw, vh);
+
+        // 3. Draw 大肥鱼 via HeroRig / ISO.drawVoxelHero
+        if (window.HeroRig) {
+          window.HeroRig.draw(ctx, player, cam, vw, vh, simTime);
+        } else if (window.ISO) {
+          window.ISO.drawVoxelHero(ctx, player, cam, vw, vh, simTime);
+        }
+
+        // 4. Subtle attack / cast FX
+        drawFx(vw, vh);
+
+        // 5. Subtle aim crosshair when Mouse-Aim Follow is on
+        if (mouseAimFollow && mouseInside) {
+          const mx = mouseX / zoom;
+          const my = mouseY / zoom;
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+          ctx.lineWidth = 1.2 / zoom;
+          ctx.beginPath();
+          ctx.arc(mx, my, 6 / zoom, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      // Main 60fps loop
+      let lastTs = performance.now();
+      let assetMarkedReady = false;
+
+      function loop(ts) {
+        const rawDt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+        lastTs = ts;
+
+        if (!assetMarkedReady && window.ASSETS && window.ASSETS.heroReady) {
+          assetMarkedReady = true;
+          assetStatus.textContent = '大肥鱼骨骼已就绪';
+          assetStatus.classList.remove('loading');
+        }
+
+        if (!paused) {
+          stepSim(rawDt * playbackSpeed);
+        }
+
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      // Initialize default preset & start loop
+      selectPreset('idle');
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
