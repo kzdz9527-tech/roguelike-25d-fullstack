@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>大肥鱼·方块深渊 — 数值与参数配置后台</title>
+  <style>
+    :root {
+      --bg: #080d18;
+      --panel: #0f172a;
+      --panel-2: #162038;
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Sticky Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: #0c1324;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand h1 {
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+    }
+    .pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      color: #7dd3fc;
+    }
+    .pill.dirty {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: rgba(251, 191, 36, 0.55);
+      color: #fde68a;
+    }
+    .pill.online {
+      background: rgba(34, 197, 94, 0.18);
+      border-color: rgba(74, 222, 128, 0.45);
+      color: #86efac;
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      padding: 7px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: transform 0.1s ease, border-color 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); border-color: rgba(255, 255, 255, 0.4); }
+    .btn.primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: #38bdf8;
+      color: #fff;
+    }
+    .btn.success {
+      background: linear-gradient(135deg, #16a34a, #15803d);
+      border-color: #4ade80;
+      color: #fff;
+    }
+    .btn.warn {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: rgba(251, 191, 36, 0.5);
+      color: #fde68a;
+    }
+    .btn.danger {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: rgba(248, 113, 113, 0.5);
+      color: #fecaca;
+    }
+
+    /* Main Layout */
+    .layout {
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      flex: 1;
+      min-height: 0;
+    }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { flex-direction: row !important; overflow-x: auto; border-right: none !important; border-bottom: 1px solid var(--border); }
+    }
+    .sidebar {
+      background: #0b1120;
+      border-right: 1px solid var(--border);
+      padding: 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .nav-btn {
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .nav-btn:hover { background: rgba(30, 41, 59, 0.7); color: var(--text); }
+    .nav-btn.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #e0f2fe;
+    }
+
+    .content {
+      padding: 20px 24px 40px;
+      overflow-y: auto;
+    }
+    .section { display: none; }
+    .section.active { display: block; }
+    .sec-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .sec-head h2 { font-size: 19px; font-weight: 800; }
+    .sec-head p { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .card-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #e2e8f0;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .field-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 12px;
+    }
+    .field-box {
+      background: var(--panel-2);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .field-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .field-label { font-size: 12px; font-weight: 700; color: #e2e8f0; }
+    .field-def { font-size: 10px; color: var(--muted); }
+    .field-desc { font-size: 11px; color: var(--muted); }
+    .field-input-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    input[type="number"], input[type="text"], textarea {
+      background: #0a1020;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 7px;
+      color: #f8fafc;
+      padding: 6px 8px;
+      font-size: 13px;
+      font-weight: 700;
+      outline: none;
+    }
+    input[type="number"]:focus, input[type="text"]:focus, textarea:focus {
+      border-color: var(--accent);
+    }
+    .field-input-row input[type="number"] { width: 92px; }
+    .field-input-row input[type="range"] { flex: 1; accent-color: var(--accent); }
+    input[type="color"] {
+      width: 34px;
+      height: 28px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    th, td {
+      padding: 9px 8px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      text-align: left;
+      white-space: nowrap;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 11px;
+      background: rgba(15, 23, 42, 0.7);
+    }
+    td input[type="number"] { width: 76px; padding: 5px 6px; font-size: 12px; }
+
+    /* Beam Preview */
+    .beam-preview-stage {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-around;
+      height: 280px;
+      padding: 16px;
+      background: radial-gradient(circle at 50% 90%, #152238, #070b14 75%);
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .beam-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .beam-shaft {
+      border-radius: 999px 999px 2px 2px;
+      position: relative;
+      transition: height 0.2s ease, width 0.2s ease;
+    }
+    .beam-core {
+      position: absolute;
+      left: 50%;
+      bottom: 0;
+      transform: translateX(-50%);
+      width: 34%;
+      height: 88%;
+      border-radius: 999px;
+      background: linear-gradient(to top, rgba(255,255,255,0.95), rgba(255,255,255,0));
+    }
+    .beam-tag { font-size: 12px; font-weight: 800; }
+
+    /* Live Sessions & Quick Actions */
+    .stat-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .stat-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .stat-card .k { font-size: 11px; color: var(--muted); }
+    .stat-card .v { font-size: 22px; font-weight: 800; margin-top: 4px; color: #38bdf8; }
+    .quick-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    textarea.json-box {
+      width: 100%;
+      min-height: 360px;
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      font-weight: 400;
+    }
+
+    /* Toast */
+    #toast-wrap {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 999;
+    }
+    .toast {
+      padding: 10px 16px;
+      border-radius: 9px;
+      background: #132038;
+      border: 1px solid #38bdf8;
+      color: #f8fafc;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    }
+    .toast.err { border-color: #ef4444; color: #fecaca; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>⚙️ 大肥鱼·方块深渊 — 游戏参数后台</h1>
+      <span id="status-pill" class="pill">连接中...</span>
+      <span id="dirty-pill" class="pill dirty" style="display:none;">● 有未保存修改</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="btn-save" class="btn success">💾 保存并实时生效</button>
+      <button id="btn-reset-tab" class="btn warn">↩️ 重置当前页</button>
+      <button id="btn-reset-all" class="btn danger">🔄 恢复全部默认</button>
+      <a href="/" target="_blank" class="btn primary">🎮 打开游戏前台</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar-nav">
+      <button class="nav-btn active" data-tab="overview">📊 总览与实时局控</button>
+      <button class="nav-btn" data-tab="player">🐋 主角基础数值</button>
+      <button class="nav-btn" data-tab="physics">🌍 物理与掉落参数</button>
+      <button class="nav-btn" data-tab="rarities">🌈 五色品质与光柱</button>
+      <button class="nav-btn" data-tab="enemies">👹 怪物属性表</button>
+      <button class="nav-btn" data-tab="difficulties">🎚️ 6档难度参数</button>
+      <button class="nav-btn" data-tab="skills">⚡ 技能冷却与持续</button>
+      <button class="nav-btn" data-tab="json">📦 JSON 导入/导出</button>
+    </nav>
+
+    <main class="content">
+      <!-- 1. Overview & Live Sessions -->
+      <section class="section active" id="tab-overview">
+        <div class="sec-head">
+          <div>
+            <h2>📊 实时运行总览与在线房间控制</h2>
+            <p>所有在后台保存的参数都会自动持久化到 <code>backend/data/tuning.json</code>，并实时热更新至所有在线玩家房间。</p>
+          </div>
+          <button id="btn-refresh-live" class="btn">🔄 立即刷新</button>
+        </div>
+
+        <div class="stat-cards">
+          <div class="stat-card"><div class="k">服务状态</div><div class="v" id="ov-status">--</div></div>
+          <div class="stat-card"><div class="k">运行时长</div><div class="v" id="ov-uptime">0s</div></div>
+          <div class="stat-card"><div class="k">在线房间数</div><div class="v" id="ov-sessions">0</div></div>
+          <div class="stat-card"><div class="k">排行榜记录数</div><div class="v" id="ov-runs">0</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>⚡ 对所有在线房间下发实时指令</span></div>
+          <div class="quick-actions">
+            <button class="btn success" data-live-act="heal">❤️ 全员满血</button>
+            <button class="btn primary" data-live-act="spawn-loot">🌈 刷5色光柱装备</button>
+            <button class="btn danger" data-live-act="spawn-red-loot">🔴 刷3件神话红装</button>
+            <button class="btn primary" data-live-act="spawn-platinum-set">🤍 刷白金六件套</button>
+            <button class="btn warn" data-live-act="spawn-chest">📦 刷黄金宝箱</button>
+            <button class="btn" data-live-act="gold">💎 +1000绿宝石</button>
+            <button class="btn" data-live-act="resetcd">⏱️ 刷新全技能CD</button>
+            <button class="btn danger" data-live-act="spawn-boss">👹 召唤领主Boss</button>
+            <button class="btn danger" data-live-act="killall">💥 秒杀全图怪物</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>🛰️ 当前在线游戏会话</span></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>会话 ID</th><th>玩家昵称</th><th>星球</th><th>难度</th><th>状态</th>
+                  <th>生命</th><th>攻击</th><th>战力</th><th>击杀</th><th>怪物/光柱</th><th>背包</th>
+                </tr>
+              </thead>
+              <tbody id="sessions-tbody">
+                <tr><td colspan="11" style="text-align:center;color:#94a3b8;">暂无在线游戏会话</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>🏆 战绩排行榜管理</span>
+            <button id="btn-clear-runs" class="btn danger">🗑️ 清空排行榜</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>排名</th><th>昵称</th><th>星球</th><th>难度</th><th>击杀</th><th>绿宝石</th><th>存活(秒)</th><th>综合评分</th></tr>
+              </thead>
+              <tbody id="runs-tbody">
+                <tr><td colspan="8" style="text-align:center;color:#94a3b8;">暂无战绩记录</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Player Stats -->
+      <section class="section" id="tab-player">
+        <div class="sec-head">
+          <div>
+            <h2>🐋 主角大肥鱼基础数值</h2>
+            <p>修改后立即热更新到在线局（保留当前局已获得的升级和装备增量）并作为新局初始数值。</p>
+          </div>
+        </div>
+        <div class="card"><div class="field-grid" id="player-fields"></div></div>
+      </section>
+
+      <!-- 3. Physics & Drops -->
+      <section class="section" id="tab-physics">
+        <div class="sec-head">
+          <div>
+            <h2>🌍 全局物理、自动拾取与掉落率参数</h2>
+            <p>控制重力、跳跃高度、自动拾取吸附范围、怪物掉率、Boss/宝箱掉宝数量及世界危险度增长速度。</p>
+          </div>
+        </div>
+        <div class="card"><div class="field-grid" id="physics-fields"></div></div>
+      </section>
+
+      <!-- 4. Rarities & Beams -->
+      <section class="section" id="tab-rarities">
+        <div class="sec-head">
+          <div>
+            <h2>🌈 五色品质与光柱参数（绿 / 蓝 / 紫 / 橙 / 红）</h2>
+            <p>调整各品质的掉落权重、属性倍率、光柱高度/宽度、分解收益与光柱色值。</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>✨ 实时光柱效果预览</span></div>
+          <div class="beam-preview-stage" id="beam-preview"></div>
+        </div>
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>品质</th><th>掉落权重</th><th>属性倍率</th><th>光柱高度(px)</th>
+                  <th>光柱宽度(px)</th><th>分解宝石</th><th>主色</th><th>光柱色</th>
+                </tr>
+              </thead>
+              <tbody id="rarities-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Enemies -->
+      <section class="section" id="tab-enemies">
+        <div class="sec-head">
+          <div>
+            <h2>👹 怪物基础属性表</h2>
+            <p>调整 6 类怪物的基础生命、移速、伤害、碰撞半径与掉落绿宝石（击杀严格 0 经验）。</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>怪物</th><th>基础生命 HP</th><th>基础移速</th><th>基础伤害</th><th>碰撞半径</th><th>掉落绿宝石</th></tr>
+              </thead>
+              <tbody id="enemies-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. Difficulties -->
+      <section class="section" id="tab-difficulties">
+        <div class="sec-head">
+          <div>
+            <h2>🎚️ 6 档难度参数表</h2>
+            <p>控制每档难度的同屏怪物上限、初始刷怪数、刷怪间隔、单波数量、血量/伤害/移速倍率及 Boss 触发击杀数。</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>难度档位</th><th>同屏上限</th><th>初始刷怪</th><th>刷怪间隔(s)</th>
+                  <th>每波数量</th><th>血量倍率</th><th>伤害倍率</th><th>移速倍率</th><th>Boss击杀间隔</th>
+                </tr>
+              </thead>
+              <tbody id="difficulties-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. Skills -->
+      <section class="section" id="tab-skills">
+        <div class="sec-head">
+          <div>
+            <h2>⚡ 主动技能与大招冷却参数</h2>
+            <p>调整 1–6 号技能的基础冷却时间（秒）与持续时间（秒），保存后实时同步到客户端技能栏。</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>按键</th><th>技能名称</th><th>基础冷却 (秒)</th><th>持续时间 (秒)</th></tr>
+              </thead>
+              <tbody id="skills-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. JSON Import/Export -->
+      <section class="section" id="tab-json">
+        <div class="sec-head">
+          <div>
+            <h2>📦 全量配置 JSON 导入 / 导出</h2>
+            <p>可直接编辑完整 JSON 或导出备份，点击「应用 JSON 并保存」即可生效。</p>
+          </div>
+          <div class="topbar-actions">
+            <button id="btn-export-json" class="btn">⬇️ 导出 JSON 文件</button>
+            <button id="btn-apply-json" class="btn success">✅ 应用 JSON 并保存</button>
+          </div>
+        </div>
+        <div class="card">
+          <textarea id="json-editor" class="json-box" spellcheck="false"></textarea>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast-wrap"></div>
+
+  <script>
+    (function () {
+      const API_BASE =
+        (window.location.protocol === 'http:' || window.location.protocol === 'https:') && window.location.port === '3001'
+          ? window.location.origin
+          : 'http://localhost:3001';
+
+      let tuning = null;
+      let defaults = null;
+      let meta = null;
+      let activeTab = 'overview';
+      let dirty = false;
+
+      const PLAYER_SCHEMA = [
+        { key: 'maxHp', label: '初始最大生命值', min: 50, max: 2000, step: 10, desc: '主角出生时的最大血量' },
+        { key: 'baseDamage', label: '初始攻击力', min: 5, max: 500, step: 1, desc: '金莲与全部技能的基础伤害基数' },
+        { key: 'baseSpeed', label: '基础移动速度', min: 2, max: 15, step: 0.25, desc: '格/秒，影响八向跑图手感' },
+        { key: 'attackSpeedMult', label: '初始攻速倍率', min: 0.3, max: 5, step: 0.05, desc: '左键单射金莲的射速倍率' },
+        { key: 'critChance', label: '初始暴击率', min: 0, max: 1, step: 0.02, desc: '0.16 = 16% 暴击率' },
+        { key: 'critDamageMult', label: '暴击伤害倍率', min: 1.1, max: 5, step: 0.1, desc: '暴击时的伤害倍数（默认 1.8x）' },
+        { key: 'cdrMult', label: '初始冷却倍率', min: 0.25, max: 2, step: 0.05, desc: '越小冷却越短（0.5 = 减半）' },
+        { key: 'lifeOnKill', label: '初始击杀回血', min: 0, max: 100, step: 1, desc: '每击杀1只怪回复的生命值' },
+        { key: 'maxJumps', label: '初始最大跳跃次数', min: 1, max: 6, step: 1, desc: '2=二段跳，3=三段跳' },
+        { key: 'fanBaseCd', label: '右键扇形基础CD(秒)', min: 0.2, max: 5, step: 0.05, desc: '鼠标右键扇形莲雨的基础冷却' },
+        { key: 'fanCount', label: '右键扇形莲花数量', min: 1, max: 15, step: 1, desc: '初始单次右键散射的金莲数' },
+        { key: 'lotusPierce', label: '金莲穿透次数', min: 1, max: 15, step: 1, desc: '每朵金莲可穿透的怪物数' },
+        { key: 'lotusBlastRadius', label: '金莲溅射半径', min: 0.3, max: 4, step: 0.05, desc: '金莲命中时的范围溅射半径' },
+        { key: 'lotusSingleMult', label: '左键单射伤害倍率', min: 0.2, max: 5, step: 0.05, desc: '单射伤害 = 攻击力 × 此倍率' },
+        { key: 'lotusFanMult', label: '右键扇形单朵倍率', min: 0.2, max: 5, step: 0.05, desc: '扇形每朵莲花的伤害倍率' },
+        { key: 'invulnDuration', label: '受击无敌时间(秒)', min: 0.1, max: 3, step: 0.05, desc: '受伤后的短暂无敌保护时长' },
+        { key: 'maxInventory', label: '背包最大格子数', min: 10, max: 120, step: 2, desc: '背包可容纳装备与道具上限' }
+      ];
+
+      const PHYSICS_SCHEMA = [
+        { key: 'gravity', label: '重力加速度', min: 8, max: 60, step: 1, desc: '影响主角与怪物跳跃下落速度' },
+        { key: 'playerJumpVz', label: '主角跳跃初速度', min: 5, max: 25, step: 0.2, desc: '越大跳得越高' },
+        { key: 'mobJumpVz', label: '怪物跳跃初速度', min: 5, max: 22, step: 0.2, desc: '怪物爬坡跳跃初速度' },
+        { key: 'lootMagnetRange', label: '装备自动拾取半径', min: 1, max: 25, step: 0.2, desc: '靠近此范围自动吸取光柱装备' },
+        { key: 'pickupMagnetRange', label: '宝石/血包吸附半径', min: 1, max: 25, step: 0.2, desc: '宝石与血包的自动吸附距离' },
+        { key: 'lootLifeSec', label: '掉落光柱留存(秒)', min: 15, max: 300, step: 5, desc: '未拾取的装备在地上保留时长' },
+        { key: 'maxLootDrops', label: '同屏最大光柱数', min: 10, max: 160, step: 4, desc: '超过上限会自动回收最早掉落' },
+        { key: 'mobDropChance', label: '普通怪掉宝概率', min: 0, max: 1, step: 0.02, desc: '0.36 = 36% 掉落装备或道具' },
+        { key: 'eliteDropChance', label: '精英怪掉宝概率', min: 0, max: 1, step: 0.02, desc: '瞬移怪/弹幕法师的掉宝率' },
+        { key: 'bossDropCount', label: 'Boss 必掉光柱数', min: 0, max: 12, step: 1, desc: '击杀领主 Boss 爆出的光柱数量' },
+        { key: 'chestDropCount', label: '宝箱必掉光柱数', min: 0, max: 10, step: 1, desc: '开启黄金宝箱爆出的光柱数量' },
+        { key: 'equipRatio', label: '装备占比(vs道具)', min: 0, max: 1, step: 0.02, desc: '0.72 = 72%装备 + 28%道具' },
+        { key: 'dangerTimeStep', label: '危险度时间步长(秒)', min: 10, max: 180, step: 5, desc: '每经过多少秒危险度 +1' },
+        { key: 'dangerDistStep', label: '危险度距离步长(格)', min: 10, max: 180, step: 5, desc: '离原点每远多少格危险度 +1' }
+      ];
+
+      const RARITY_LABELS = {
+        green: '🟢 精良 (绿)',
+        blue: '🔵 稀有 (蓝)',
+        purple: '🟣 史诗 (紫)',
+        orange: '🟠 传说 (橙)',
+        red: '🔴 神话 (红)',
+        platinum: '🤍 至尊 (白金)'
+      };
+
+      const ENEMY_LABELS = {
+        zombie: '🧟 近战突袭怪',
+        creeper: '💥 爆破自爆怪',
+        skeleton: '🏹 远程狙击怪',
+        enderman: '🟣 虚空瞬移怪',
+        blaze: '🔥 弹幕秘术怪',
+        boss: '👹 深渊大领主 (Boss)'
+      };
+
+      function toast(msg, isErr = false) {
+        const wrap = document.getElementById('toast-wrap');
+        const el = document.createElement('div');
+        el.className = 'toast' + (isErr ? ' err' : '');
+        el.textContent = msg;
+        wrap.appendChild(el);
+        setTimeout(() => el.remove(), 2600);
+      }
+
+      function setDirty(v) {
+        dirty = v;
+        document.getElementById('dirty-pill').style.display = v ? 'inline-flex' : 'none';
+      }
+
+      async function loadAll() {
+        try {
+          const res = await fetch(`${API_BASE}/api/admin/tuning`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          tuning = data.tuning;
+          defaults = data.defaults;
+          meta = data.meta || {};
+
+          const sp = document.getElementById('status-pill');
+          sp.textContent = '🟢 后端已连接';
+          sp.className = 'pill online';
+          document.getElementById('ov-status').textContent = '运行中';
+
+          renderAllEditors();
+          setDirty(false);
+          refreshLive();
+        } catch (err) {
+          const sp = document.getElementById('status-pill');
+          sp.textContent = '🔴 连接失败';
+          sp.className = 'pill';
+          toast('无法连接到后端服务，请先双击 start.bat 启动后端！', true);
+        }
+      }
+
+      async function refreshLive() {
+        try {
+          const [sRes, rRes] = await Promise.all([
+            fetch(`${API_BASE}/api/admin/sessions`),
+            fetch(`${API_BASE}/api/runs?limit=15`)
+          ]);
+          const sData = await sRes.json();
+          const rData = await rRes.json();
+
+          document.getElementById('ov-uptime').textContent = `${sData.uptimeSec || 0}s`;
+          const sessions = sData.sessions || [];
+          document.getElementById('ov-sessions').textContent = String(sessions.length);
+
+          const stBody = document.getElementById('sessions-tbody');
+          stBody.innerHTML = sessions.length
+            ? sessions
+                .map(
+                  (s) => `<tr>
+                    <td><code>${s.sessionId.slice(-8)}</code></td>
+                    <td><b>${esc(s.playerName)}</b></td>
+                    <td>${esc(s.planetId)}</td>
+                    <td>${esc(s.difficultyId)}</td>
+                    <td>${esc(s.state)}</td>
+                    <td>${s.hp} / ${s.maxHp}</td>
+                    <td>${s.atk}</td>
+                    <td style="color:#fb923c;font-weight:800">${s.gearPower}</td>
+                    <td>${s.kills}</td>
+                    <td>${s.enemies}怪 / ${s.lootDrops}光柱</td>
+                    <td>${s.bagCount}</td>
+                  </tr>`
+                )
+                .join('')
+            : '<tr><td colspan="11" style="text-align:center;color:#94a3b8;">暂无在线游戏会话（打开游戏前台即可实时监控）</td></tr>';
+
+          const runs = rData.runs || [];
+          document.getElementById('ov-runs').textContent = String(runs.length);
+          const rtBody = document.getElementById('runs-tbody');
+          rtBody.innerHTML = runs.length
+            ? runs
+                .map(
+                  (r, i) => `<tr>
+                    <td><b>#${i + 1}</b></td>
+                    <td>${esc(r.playerName)}</td>
+                    <td>${esc(r.planetName || r.planetId || '-')}</td>
+                    <td>${esc(r.difficultyName || r.difficultyId)}</td>
+                    <td>${r.kills}</td>
+                    <td>${r.gold}</td>
+                    <td>${r.survivalSec}s</td>
+                    <td style="color:#fde047;font-weight:800">${r.score}</td>
+                  </tr>`
+                )
+                .join('')
+            : '<tr><td colspan="8" style="text-align:center;color:#94a3b8;">暂无战绩记录</td></tr>';
+        } catch {
+          // ignore transient poll error
+        }
+      }
+
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+
+      function renderFieldGrid(containerId, sectionKey, schema) {
+        const box = document.getElementById(containerId);
+        box.innerHTML = '';
+        const sec = tuning[sectionKey];
+        const defSec = defaults[sectionKey];
+
+        for (const f of schema) {
+          const val = sec[f.key];
+          const div = document.createElement('div');
+          div.className = 'field-box';
+          div.innerHTML = `
+            <div class="field-top">
+              <span class="field-label">${f.label}</span>
+              <span class="field-def">默认 ${defSec[f.key]}</span>
+            </div>
+            <div class="field-input-row">
+              <input type="range" min="${f.min}" max="${f.max}" step="${f.step}" value="${val}" />
+              <input type="number" step="${f.step}" value="${val}" />
+            </div>
+            <div class="field-desc">${f.desc}</div>
+          `;
+          const rangeEl = div.querySelector('input[type="range"]');
+          const numEl = div.querySelector('input[type="number"]');
+
+          const onVal = (v) => {
+            const n = Number(v);
+            if (!Number.isFinite(n)) return;
+            sec[f.key] = n;
+            rangeEl.value = n;
+            numEl.value = n;
+            setDirty(true);
+            syncJsonEditor();
+          };
+          rangeEl.addEventListener('input', () => onVal(rangeEl.value));
+          numEl.addEventListener('input', () => onVal(numEl.value));
+          box.appendChild(div);
+        }
+      }
+
+      function renderRarities() {
+        const tbody = document.getElementById('rarities-tbody');
+        tbody.innerHTML = '';
+        const order = ['green', 'blue', 'purple', 'orange', 'red', 'platinum'];
+        for (const id of order) {
+          const r = tuning.rarities[id];
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td style="color:${r.beamColor};font-weight:800">${RARITY_LABELS[id]}</td>
+            <td><input type="number" step="0.5" data-k="weight" value="${r.weight}" /></td>
+            <td><input type="number" step="0.1" data-k="mult" value="${r.mult}" /></td>
+            <td><input type="number" step="5" data-k="beamH" value="${r.beamH}" /></td>
+            <td><input type="number" step="1" data-k="beamW" value="${r.beamW}" /></td>
+            <td><input type="number" step="5" data-k="salvageGold" value="${r.salvageGold}" /></td>
+            <td><input type="color" data-k="color" value="${r.color}" /></td>
+            <td><input type="color" data-k="beamColor" value="${r.beamColor}" /></td>
+          `;
+          tr.querySelectorAll('input').forEach((inp) => {
+            inp.addEventListener('input', () => {
+              const k = inp.getAttribute('data-k');
+              r[k] = inp.type === 'color' ? inp.value : Number(inp.value);
+              setDirty(true);
+              renderBeamPreview();
+              syncJsonEditor();
+            });
+          });
+          tbody.appendChild(tr);
+        }
+        renderBeamPreview();
+      }
+
+      function renderBeamPreview() {
+        const stage = document.getElementById('beam-preview');
+        stage.innerHTML = '';
+        const order = ['green', 'blue', 'purple', 'orange', 'red', 'platinum'];
+        for (const id of order) {
+          const r = tuning.rarities[id];
+          const h = Math.max(30, Math.min(230, r.beamH * 0.9));
+          const w = Math.max(8, Math.min(48, r.beamW));
+          const col = document.createElement('div');
+          col.className = 'beam-col';
+          col.innerHTML = `
+            <div class="beam-shaft" style="height:${h}px;width:${w}px;background:linear-gradient(to top, ${r.color}, ${r.beamColor}88 45%, transparent);">
+              <div class="beam-core"></div>
+            </div>
+            <div class="beam-tag" style="color:${r.beamColor}">${RARITY_LABELS[id]}</div>
+            <div style="font-size:11px;color:#94a3b8">${r.beamH}px · ${r.mult}x</div>
+          `;
+          stage.appendChild(col);
+        }
+      }
+
+      function renderEnemies() {
+        const tbody = document.getElementById('enemies-tbody');
+        tbody.innerHTML = '';
+        const keys = ['hp', 'speed', 'damage', 'radius', 'gold'];
+        const steps = { hp: 2, speed: 0.05, damage: 1, radius: 0.02, gold: 1 };
+        for (const [id, label] of Object.entries(ENEMY_LABELS)) {
+          const e = tuning.enemies[id];
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td><b>${label}</b></td>` + keys.map((k) => `<td><input type="number" step="${steps[k]}" data-k="${k}" value="${e[k]}" /></td>`).join('');
+          tr.querySelectorAll('input').forEach((inp) => {
+            inp.addEventListener('input', () => {
+              e[inp.getAttribute('data-k')] = Number(inp.value);
+              setDirty(true);
+              syncJsonEditor();
+            });
+          });
+          tbody.appendChild(tr);
+        }
+      }
+
+      function renderDifficulties() {
+        const tbody = document.getElementById('difficulties-tbody');
+        tbody.innerHTML = '';
+        const list = (meta && meta.DIFFICULTIES) || Object.keys(tuning.difficulties).map((id) => ({ id, name: id }));
+        const cols = [
+          { k: 'maxEnemies', s: 2 },
+          { k: 'initialSpawn', s: 1 },
+          { k: 'spawnInterval', s: 0.05 },
+          { k: 'packSize', s: 1 },
+          { k: 'hpMult', s: 0.1 },
+          { k: 'dmgMult', s: 0.1 },
+          { k: 'speedMult', s: 0.05 },
+          { k: 'bossEveryKills', s: 1 }
+        ];
+        for (const d of list) {
+          const cfg = tuning.difficulties[d.id];
+          if (!cfg) continue;
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td><b>${esc(d.name)}</b></td>` + cols.map((c) => `<td><input type="number" step="${c.s}" data-k="${c.k}" value="${cfg[c.k]}" /></td>`).join('');
+          tr.querySelectorAll('input').forEach((inp) => {
+            inp.addEventListener('input', () => {
+              cfg[inp.getAttribute('data-k')] = Number(inp.value);
+              setDirty(true);
+              syncJsonEditor();
+            });
+          });
+          tbody.appendChild(tr);
+        }
+      }
+
+      function renderSkills() {
+        const tbody = document.getElementById('skills-tbody');
+        tbody.innerHTML = '';
+        const list = (meta && meta.SKILLS) || Object.keys(tuning.skills).map((id) => ({ id, key: '-', name: id }));
+        for (const sk of list) {
+          const cfg = tuning.skills[sk.id];
+          if (!cfg) continue;
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td><span class="pill">${esc(sk.key || '')}${sk.altKey ? '/' + esc(sk.altKey) : ''}</span></td>
+            <td><b>${esc(sk.icon || '')} ${esc(sk.name)}</b></td>
+            <td><input type="number" step="0.2" data-k="baseCd" value="${cfg.baseCd}" /></td>
+            <td><input type="number" step="0.5" data-k="duration" value="${cfg.duration || 0}" /></td>
+          `;
+          tr.querySelectorAll('input').forEach((inp) => {
+            inp.addEventListener('input', () => {
+              cfg[inp.getAttribute('data-k')] = Number(inp.value);
+              setDirty(true);
+              syncJsonEditor();
+            });
+          });
+          tbody.appendChild(tr);
+        }
+      }
+
+      function syncJsonEditor() {
+        const el = document.getElementById('json-editor');
+        if (el && tuning) el.value = JSON.stringify(tuning, null, 2);
+      }
+
+      function renderAllEditors() {
+        renderFieldGrid('player-fields', 'player', PLAYER_SCHEMA);
+        renderFieldGrid('physics-fields', 'physics', PHYSICS_SCHEMA);
+        renderRarities();
+        renderEnemies();
+        renderDifficulties();
+        renderSkills();
+        syncJsonEditor();
+      }
+
+      async function saveTuning(payload = tuning) {
+        try {
+          const res = await fetch(`${API_BASE}/api/admin/tuning`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          tuning = data.tuning;
+          renderAllEditors();
+          setDirty(false);
+          toast('✅ 参数已保存并实时热更新至所有在线房间！');
+        } catch (err) {
+          toast('保存失败：' + err.message, true);
+        }
+      }
+
+      async function resetTuning(section = null) {
+        try {
+          const res = await fetch(`${API_BASE}/api/admin/tuning/reset`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(section ? { section } : {})
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          tuning = data.tuning;
+          renderAllEditors();
+          setDirty(false);
+          toast(section ? `↩️ 已重置「${section}」为默认值并热生效` : '🔄 已恢复全部参数为默认值！');
+        } catch (err) {
+          toast('重置失败：' + err.message, true);
+        }
+      }
+
+      // Navigation tabs
+      document.querySelectorAll('#sidebar-nav .nav-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeTab = btn.getAttribute('data-tab');
+          document.querySelectorAll('#sidebar-nav .nav-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          document.querySelectorAll('.section').forEach((s) => s.classList.toggle('active', s.id === `tab-${activeTab}`));
+        });
+      });
+
+      document.getElementById('btn-save').addEventListener('click', () => saveTuning(tuning));
+      document.getElementById('btn-reset-tab').addEventListener('click', () => {
+        const resettable = ['player', 'physics', 'rarities', 'enemies', 'difficulties', 'skills'];
+        if (resettable.includes(activeTab)) resetTuning(activeTab);
+        else toast('当前页不支持分页重置，请使用「恢复全部默认」');
+      });
+      document.getElementById('btn-reset-all').addEventListener('click', () => resetTuning(null));
+      document.getElementById('btn-refresh-live').addEventListener('click', () => refreshLive());
+
+      document.querySelectorAll('[data-live-act]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const action = btn.getAttribute('data-live-act');
+          try {
+            const res = await fetch(`${API_BASE}/api/admin/sessions/action`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action })
+            });
+            const data = await res.json();
+            toast(`⚡ 已对 ${data.affected || 0} 个在线房间执行：${btn.textContent.trim()}`);
+            setTimeout(refreshLive, 300);
+          } catch (err) {
+            toast('指令执行失败：' + err.message, true);
+          }
+        });
+      });
+
+      document.getElementById('btn-clear-runs').addEventListener('click', async () => {
+        try {
+          await fetch(`${API_BASE}/api/admin/runs`, { method: 'DELETE' });
+          toast('🗑️ 已清空战绩排行榜');
+          refreshLive();
+        } catch (err) {
+          toast('清空失败：' + err.message, true);
+        }
+      });
+
+      document.getElementById('btn-export-json').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(tuning, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'roguelike-tuning.json';
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+
+      document.getElementById('btn-apply-json').addEventListener('click', () => {
+        try {
+          const parsed = JSON.parse(document.getElementById('json-editor').value);
+          saveTuning(parsed);
+        } catch (err) {
+          toast('JSON 格式错误：' + err.message, true);
+        }
+      });
+
+      loadAll();
+      setInterval(() => {
+        if (activeTab === 'overview') refreshLive();
+      }, 3000);
+    })();
+  </script>
+</body>
+</html>

@@ -4,12 +4,22 @@
       this.ctx = null;
       this.muted = false;
       this._lastPlayed = {};
+      this._noiseBuffer = null;
     }
 
     init() {
       if (!this.ctx) {
         const AudioCtx = global.AudioContext || global.webkitAudioContext;
-        if (AudioCtx) this.ctx = new AudioCtx();
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+          const len = Math.max(1, Math.floor(this.ctx.sampleRate * 0.45));
+          const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+          this._noiseBuffer = buf;
+        }
       }
       if (this.ctx && this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
@@ -63,18 +73,11 @@
     _filteredNoise(duration, gainPeak = 0.08, filterType = 'bandpass', freq = 2400, q = 1.2, delay = 0) {
       if (this.muted) return;
       this.init();
-      if (!this.ctx) return;
+      if (!this.ctx || !this._noiseBuffer) return;
 
       const now = this.ctx.currentTime + delay;
-      const sampleCount = Math.max(1, Math.floor(this.ctx.sampleRate * duration));
-      const buffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < sampleCount; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / sampleCount, 1.4);
-      }
-
       const src = this.ctx.createBufferSource();
-      src.buffer = buffer;
+      src.buffer = this._noiseBuffer;
 
       const filter = this.ctx.createBiquadFilter();
       filter.type = filterType;
@@ -90,6 +93,7 @@
       filter.connect(gain);
       gain.connect(this.ctx.destination);
       src.start(now);
+      src.stop(now + duration + 0.02);
     }
 
     // Crisp airy crystal chime + delicate petal flutter (NO low buzz!)

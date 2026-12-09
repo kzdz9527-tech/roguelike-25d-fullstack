@@ -51,8 +51,7 @@
       this.lightnings = [];
       this.afterimages = [];
       this.pickups = [];
-      this.xpBlocks = [];
-      this.draftOptions = [];
+      this.lootDrops = [];
       this.battleships = [];
 
       // Local 60fps VFX & reusable zero-closure render queue
@@ -60,9 +59,13 @@
       this.floatingTexts = [];
       this._drawables = [];
       this._enemyPrevMap = new Map();
+      this._beamSprites = new Map();
+      this._lootBadgeCache = new Map();
+      this._rebuildBeamSprites();
 
       this._lastInputSendAt = 0;
       this._inputDirty = false;
+      this._configLoaded = false;
 
       this.network = new GameNetwork(
         (msg) => this._onServerMessage(msg),
@@ -74,15 +77,21 @@
       this._bindInputs();
     }
 
-    async boot() {
+    async _loadRemoteConfig() {
       try {
         const cfg = await this.network.fetchConfig();
         if (cfg && cfg.DIFFICULTIES) {
           global.GAME_DATA = cfg;
-          if (global.GameUI) global.GameUI.onConfigLoaded();
+          this._configLoaded = true;
+          this._rebuildBeamSprites();
+          this._lootBadgeCache.clear();
+          if (global.GameUI) {
+            global.GameUI.onConfigLoaded();
+            global.GameUI.refreshLeaderboard();
+          }
         }
-      } catch (err) {
-        console.warn('[Client] Could not fetch /api/config, using fallback:', err);
+      } catch {
+        // Backend may not be started yet; will auto-retry when WebSocket connects
       }
 
       try {
@@ -93,13 +102,19 @@
       } catch {
         // Ignore if backend is still starting
       }
+    }
 
+    async boot() {
+      await this._loadRemoteConfig();
       this.network.connect();
     }
 
     _onConnectionStatus(status) {
       this.connectionStatus = status;
       if (global.GameUI) global.GameUI.updateConnectionBadge(status);
+      if (status === 'connected' && !this._configLoaded) {
+        this._loadRemoteConfig();
+      }
     }
 
     _onServerMessage(msg) {
@@ -118,6 +133,12 @@
       } else if (msg.type === 'tick') {
         this._applySnapshot(msg.snapshot, false);
         this._processEvents(msg.events);
+      } else if (msg.type === 'configUpdate' && msg.config) {
+        global.GAME_DATA = msg.config;
+        this._configLoaded = true;
+        this._rebuildBeamSprites();
+        this._lootBadgeCache.clear();
+        if (global.GameUI) global.GameUI.onConfigLoaded();
       }
     }
 
@@ -135,6 +156,12 @@
       const prevPlayer = this.player;
       const incomingPlayer = snap.player;
       if (incomingPlayer) {
+        if (incomingPlayer.equipment === undefined && prevPlayer) {
+          incomingPlayer.equipment = prevPlayer.equipment;
+          incomingPlayer.inventory = prevPlayer.inventory;
+          incomingPlayer.activeGearSkills = prevPlayer.activeGearSkills;
+          incomingPlayer.activeSets = prevPlayer.activeSets;
+        }
         incomingPlayer._tx = incomingPlayer.x;
         incomingPlayer._ty = incomingPlayer.y;
         incomingPlayer._tz = incomingPlayer.z;
@@ -173,8 +200,7 @@
       this.lightnings = snap.lightnings || [];
       this.afterimages = snap.afterimages || [];
       this.pickups = snap.pickups || [];
-      this.xpBlocks = snap.xpBlocks || [];
-      this.draftOptions = snap.draftOptions || [];
+      this.lootDrops = snap.lootDrops || [];
 
       const ships = snap.battleships || [];
       const prevById = new Map((this.battleships || []).map((s) => [s.id, s]));
@@ -194,13 +220,6 @@
       }
 
       if (global.GameUI && prevState !== this.state) {
-        if (this.state === 'draft') {
-          this.mouse.leftDown = false;
-          this.mouse.rightDown = false;
-          global.GameUI.showUpgradeModal(this.draftOptions);
-        } else if (prevState === 'draft' && this.state === 'playing') {
-          global.GameUI.hideUpgradeModal();
-        }
         if (this.state === 'playing' && prevState === 'start') {
           global.GameUI.hideModals(false);
         } else if (this.state === 'start') {
@@ -262,8 +281,18 @@
           case 'skillPulse':
             if (global.GameUI) global.GameUI.pulseSkillSlot(ev.skillId);
             break;
+          case 'gearSkillPulse':
+            if (global.GameUI && typeof global.GameUI.pulseGearSkillSlot === 'function') {
+              global.GameUI.pulseGearSkillSlot(ev.skillId);
+            }
+            break;
           case 'gameover':
             if (global.GameUI) global.GameUI.showGameOver(ev.summary);
+            break;
+          case 'lootPickup':
+            if (global.GameUI && typeof global.GameUI.onLootPickedUp === 'function') {
+              global.GameUI.onLootPickedUp(ev.item);
+            }
             break;
         }
       }
@@ -288,22 +317,48 @@
           return;
         }
 
+        if (code === 'KeyB' || code === 'KeyI') {
+          if (this.state === 'playing' || this.state === 'paused') {
+            e.preventDefault();
+            if (global.GameUI) global.GameUI.toggleBag();
+          }
+          return;
+        }
+
+        if (code === 'KeyH') {
+          if (this.state === 'playing' || this.state === 'paused') {
+            e.preventDefault();
+            if (global.GameUI) global.GameUI.toggleHelp();
+          }
+          return;
+        }
+
+        if (code === 'KeyT') {
+          if (this.state === 'playing' || this.state === 'paused') {
+            e.preventDefault();
+            this.toggleAutoCastGearSkills();
+          }
+          return;
+        }
+
         if (code === 'KeyM') {
           if (global.GameUI) global.GameUI.toggleMute();
           return;
         }
 
         if (code === 'KeyP' || code === 'Escape') {
+          if (code === 'Escape' && global.GameUI) {
+            if (global.GameUI.bagOpen) {
+              global.GameUI.toggleBag(false);
+              return;
+            }
+            if (global.GameUI.helpOpen) {
+              global.GameUI.toggleHelp(false);
+              return;
+            }
+          }
           if (this.state === 'playing' || this.state === 'paused') {
             this.togglePause();
-          }
-          return;
-        }
-
-        if (this.state === 'draft') {
-          if (code === 'Digit1' || code === 'Digit2' || code === 'Digit3') {
-            const idx = Number(code.replace('Digit', '')) - 1;
-            this.selectDraftOption(idx);
           }
           return;
         }
@@ -475,11 +530,6 @@
       this.network.send({ type: 'lotus_fan' });
     }
 
-    selectDraftOption(index) {
-      if (this.state !== 'draft') return;
-      this.network.send({ type: 'select_draft', index });
-    }
-
     setGMFlag(key, value) {
       this.gm[key] = value;
       this.network.send({ type: 'set_gm', key, value });
@@ -487,6 +537,40 @@
 
     gmAction(action) {
       this.network.send({ type: 'gm_action', action });
+    }
+
+    equipItem(uid) {
+      this.network.send({ type: 'equip_item', uid });
+    }
+
+    unequipSlot(slot) {
+      this.network.send({ type: 'unequip_slot', slot });
+    }
+
+    useItem(uid) {
+      this.network.send({ type: 'use_item', uid });
+    }
+
+    salvageItem(uid) {
+      this.network.send({ type: 'salvage_item', uid });
+    }
+
+    autoEquipBest() {
+      this.network.send({ type: 'auto_equip_best' });
+    }
+
+    salvageLowRarity() {
+      this.network.send({ type: 'salvage_low_rarity' });
+    }
+
+    castGearSkill(skillId) {
+      if (this.state !== 'playing' || !skillId) return;
+      this.network.send({ type: 'cast_gear_skill', skillId });
+    }
+
+    toggleAutoCastGearSkills() {
+      const cur = this.player ? this.player.autoCastGearSkills !== false : true;
+      this.network.send({ type: 'toggle_auto_cast', enabled: !cur });
     }
 
     getSkillCooldown(skillId) {
@@ -506,8 +590,105 @@
       return Math.max(0.22, p.fanBaseCd * p.fanCdMult * p.cdrMult * hasteFactor / Math.max(0.5, this.gm.attackSpeedMult * 0.6 + 0.4));
     }
 
+    _rebuildBeamSprites() {
+      this._beamSprites.clear();
+      const defaults = [
+        { id: 'green', color: '#22c55e', beamColor: '#4ade80', beamH: 90, beamW: 14 },
+        { id: 'blue', color: '#3b82f6', beamColor: '#60a5fa', beamH: 120, beamW: 18 },
+        { id: 'purple', color: '#a855f7', beamColor: '#c084fc', beamH: 155, beamW: 22 },
+        { id: 'orange', color: '#f97316', beamColor: '#fb923c', beamH: 195, beamW: 26 },
+        { id: 'red', color: '#ef4444', beamColor: '#f87171', beamH: 245, beamW: 32 },
+        { id: 'platinum', color: '#f5d77f', beamColor: '#fffbeb', beamH: 300, beamW: 40 }
+      ];
+      const list = (global.GAME_DATA && Array.isArray(global.GAME_DATA.RARITIES) && global.GAME_DATA.RARITIES.length)
+        ? global.GAME_DATA.RARITIES
+        : defaults;
+
+      for (let i = 0; i < list.length; i++) {
+        const r = list[i];
+        const bw = Math.max(8, Math.round(r.beamW || 16));
+        const bh = Math.max(40, Math.round(r.beamH || 110));
+        const cw = bw + 6;
+        const ch = bh + 4;
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const x = canvas.getContext('2d');
+        const cx = cw * 0.5;
+        const by = ch - 2;
+        const topY = by - bh;
+        const col = r.color || '#22c55e';
+        const bCol = r.beamColor || col;
+
+        const outerGrad = x.createLinearGradient(cx, by, cx, topY);
+        outerGrad.addColorStop(0, col + 'bb');
+        outerGrad.addColorStop(0.35, bCol + '77');
+        outerGrad.addColorStop(0.75, bCol + '28');
+        outerGrad.addColorStop(1, col + '00');
+        x.fillStyle = outerGrad;
+        x.fillRect(cx - bw * 0.5, topY, bw, bh);
+
+        const coreW = Math.max(3, bw * 0.34);
+        const coreGrad = x.createLinearGradient(cx, by, cx, topY + bh * 0.12);
+        coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0.94)');
+        coreGrad.addColorStop(0.45, bCol + 'cc');
+        coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        x.fillStyle = coreGrad;
+        x.fillRect(cx - coreW * 0.5, topY + bh * 0.12, coreW, bh * 0.88);
+
+        this._beamSprites.set(r.id, { canvas, w: cw, h: ch, hw: cw * 0.5, bh });
+      }
+    }
+
+    _getLootBadgeSprite(d) {
+      const key = `${d.rarity}_${d.icon || ''}_${d.name || ''}`;
+      let sp = this._lootBadgeCache.get(key);
+      if (sp) return sp;
+      if (this._lootBadgeCache.size >= 128) {
+        const firstKey = this._lootBadgeCache.keys().next().value;
+        this._lootBadgeCache.delete(firstKey);
+      }
+
+      const isHigh = d.rarity === 'orange' || d.rarity === 'red' || d.rarity === 'platinum';
+      const w = 168;
+      const h = 58;
+      const cx = w * 0.5;
+      const cy = h - 18;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const x = canvas.getContext('2d');
+
+      x.fillStyle = 'rgba(10, 15, 26, 0.88)';
+      x.strokeStyle = d.color || '#22c55e';
+      x.lineWidth = isHigh ? 2.4 : 1.8;
+      x.beginPath();
+      x.arc(cx, cy, isHigh ? 14 : 12, 0, Math.PI * 2);
+      x.fill();
+      x.stroke();
+
+      x.font = `${isHigh ? 15 : 13}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
+      x.textAlign = 'center';
+      x.textBaseline = 'middle';
+      x.fillText(d.icon || '🎁', cx, cy + 1);
+      x.textBaseline = 'alphabetic';
+
+      const label = `[${d.rarityShort || ''}] ${d.name || ''}`;
+      x.font = `bold ${isHigh ? 12 : 11}px "Segoe UI", "Microsoft YaHei", sans-serif`;
+      x.textAlign = 'center';
+      x.lineWidth = 3;
+      x.strokeStyle = 'rgba(0, 0, 0, 0.88)';
+      x.strokeText(label, cx, cy - (isHigh ? 20 : 17));
+      x.fillStyle = d.beamColor || d.color || '#ffffff';
+      x.fillText(label, cx, cy - (isHigh ? 20 : 17));
+
+      sp = { canvas, cx, cy };
+      this._lootBadgeCache.set(key, sp);
+      return sp;
+    }
+
     _burstParticles(x, y, z, color, count = 10) {
-      const maxParticles = 100;
+      const maxParticles = 75;
       const avail = maxParticles - this.particles.length;
       if (avail <= 0) return;
       const n = Math.min(count, avail);
@@ -530,7 +711,7 @@
     }
 
     addFloatingText(x, y, z, text, color = '#fff', size = 13) {
-      if (this.floatingTexts.length >= 28) this.floatingTexts.shift();
+      if (this.floatingTexts.length >= 18) this.floatingTexts.shift();
       this.floatingTexts.push({ x, y, z, text, color, size, life: 0.85, maxLife: 0.85 });
     }
 
@@ -589,6 +770,16 @@
           e.z += (e._tz - e.z) * lerpFactor;
         }
       }
+      if (this.particles.length < 45 && this.projectiles.length > 0) {
+        for (let i = 0; i < this.projectiles.length; i++) {
+          const pr = this.projectiles[i];
+          if (pr.kind === 'lotus' && Math.random() < dt * 8) {
+            this._burstParticles(pr.x, pr.y, pr.z, Math.random() < 0.6 ? '#fde047' : '#e879f9', 1);
+            if (this.particles.length >= 45) break;
+          }
+        }
+      }
+
       if (this.cam.shake > 0) this.cam.shake = Math.max(0, this.cam.shake - dt * 28);
 
       if (this.state === 'playing') {
@@ -610,8 +801,8 @@
       }
 
       const cam = {
-        x: this.cam.x + (Math.random() - 0.5) * this.cam.shake,
-        y: this.cam.y + (Math.random() - 0.5) * this.cam.shake
+        x: Math.round(this.cam.x + (Math.random() - 0.5) * this.cam.shake),
+        y: Math.round(this.cam.y + (Math.random() - 0.5) * this.cam.shake)
       };
 
       const planetDef = (global.GAME_DATA.BIOMES && global.GAME_DATA.BIOMES[this.planetId]) || { bgColor: '#102030', skyTint: 'rgba(0,0,0,0)' };
@@ -623,17 +814,29 @@
       this.world.renderTerrainAndCollectProps(ctx, cam, cw, ch, drawables, this.time);
       this._renderGroundEffects(ctx, cam, cw, ch);
 
-      // Push flat tagged drawables (ZERO closures allocated!)
+      const halfW = cw * 0.5 - cam.x;
+      const halfH = ch * 0.5 - cam.y;
+
+      // Push flat tagged drawables with screen-bounds frustum culling (ZERO closures!)
       for (let i = 0; i < this.afterimages.length; i++) {
         const ai = this.afterimages[i];
+        const sx = (ai.x - ai.y) * 32 + halfW;
+        const sy = (ai.x + ai.y) * 16 - ai.z * 26 + halfH;
+        if (sx < -90 || sx > cw + 90 || sy < -100 || sy > ch + 100) continue;
         drawables.push({ depth: ai.x + ai.y + ai.z * 0.99 - 0.04, kind: 2, ref: ai });
       }
-      for (let i = 0; i < this.xpBlocks.length; i++) {
-        const xb = this.xpBlocks[i];
-        drawables.push({ depth: xb.x + xb.y + xb.z * 0.99 + 0.04, kind: 3, ref: xb });
+      for (let i = 0; i < this.lootDrops.length; i++) {
+        const d = this.lootDrops[i];
+        const sx = (d.x - d.y) * 32 + halfW;
+        const sy = (d.x + d.y) * 16 - d.groundZ * 26 + halfH;
+        if (sx < -120 || sx > cw + 120 || sy < -120 || sy > ch + 300) continue;
+        drawables.push({ depth: d.x + d.y + d.z * 0.99 + 0.04, kind: 3, ref: d });
       }
       for (let i = 0; i < this.pickups.length; i++) {
         const pk = this.pickups[i];
+        const sx = (pk.x - pk.y) * 32 + halfW;
+        const sy = (pk.x + pk.y) * 16 - pk.z * 26 + halfH;
+        if (sx < -60 || sx > cw + 60 || sy < -60 || sy > ch + 60) continue;
         drawables.push({ depth: pk.x + pk.y + pk.z * 0.99 + 0.04, kind: 4, ref: pk });
       }
 
@@ -641,10 +844,16 @@
 
       for (let i = 0; i < this.enemies.length; i++) {
         const e = this.enemies[i];
+        const sx = (e.x - e.y) * 32 + halfW;
+        const sy = (e.x + e.y) * 16 - e.z * 26 + halfH;
+        if (sx < -120 || sx > cw + 120 || sy < -140 || sy > ch + 140) continue;
         drawables.push({ depth: e.x + e.y + e.z * 0.99 + 0.04, kind: 6, ref: e });
       }
       for (let i = 0; i < this.projectiles.length; i++) {
         const pr = this.projectiles[i];
+        const sx = (pr.x - pr.y) * 32 + halfW;
+        const sy = (pr.x + pr.y) * 16 - pr.z * 26 + halfH;
+        if (sx < -80 || sx > cw + 80 || sy < -80 || sy > ch + 80) continue;
         drawables.push({ depth: pr.x + pr.y + pr.z * 0.99 + 0.14, kind: 7, ref: pr });
       }
       for (let i = 0; i < this.meteors.length; i++) {
@@ -668,7 +877,7 @@
         } else if (kind === 5) {
           ISO.drawVoxelHero(ctx, item.ref, cam, cw, ch, time);
         } else if (kind === 3) {
-          this._drawXpBlock(ctx, item.ref, cam, cw, ch, time);
+          this._drawLootDrop(ctx, item.ref, cam, cw, ch, time);
         } else if (kind === 7) {
           this._drawProjectile(ctx, item.ref, cam, cw, ch, time);
         } else if (kind === 4) {
@@ -686,11 +895,6 @@
         for (let i = 0; i < this.battleships.length; i++) {
           ISO.drawOrbitalBattleship(ctx, this.battleships[i], cam, cw, ch, time);
         }
-      }
-
-      if (planetDef.skyTint) {
-        ctx.fillStyle = planetDef.skyTint;
-        ctx.fillRect(0, 0, cw, ch);
       }
 
       if (this.gm.debugDraw) this._renderDebug(ctx, cam, cw, ch);
@@ -711,29 +915,60 @@
       c.restore();
     }
 
-    _drawXpBlock(c, xb, cam, cw, ch, time) {
-      const floatZ = xb.z + 0.22 + Math.sin(time * 4.5 + xb.phase) * 0.14;
-      ISO.drawShadow(c, xb.x, xb.y, xb.groundZ, 0.34 * xb.scale * 1.9, cam, cw, ch, 0.38);
-      ISO.drawGroundRing(
-        c,
-        xb.x,
-        xb.y,
-        xb.groundZ,
-        0.42 + Math.sin(time * 5 + xb.phase) * 0.06,
-        cam,
-        cw,
-        ch,
-        xb.color + 'cc',
-        1.6,
-        xb.color + '24'
-      );
-      const sp = ISO.sprites[xb.spriteId];
-      const pos = ISO.project(xb.x, xb.y, floatZ, cam, cw, ch);
-      if (sp) {
-        const dw = Math.round(sp.canvas.width * xb.scale);
-        const dh = Math.round(sp.canvas.height * xb.scale);
-        c.drawImage(sp.canvas, (pos.x - dw * 0.5) | 0, (pos.y - dh * 0.65) | 0, dw, dh);
+    _drawLootDrop(c, d, cam, cw, ch, time) {
+      const floatZ = d.z + 0.16 + Math.sin(time * 4.5 + (d.phase || 0)) * 0.1;
+      const pulse = 0.88 + Math.sin(time * 6 + (d.phase || 0)) * 0.12;
+      const isHigh = d.rarity === 'orange' || d.rarity === 'red' || d.rarity === 'platinum';
+      const isEpicPlus = isHigh || d.rarity === 'purple';
+
+      // 1. Ground shadow & pulsing rarity beacon ring (fast pre-baked shadow)
+      ISO.drawShadow(c, d.x, d.y, d.groundZ, isHigh ? 0.46 : 0.32, cam, cw, ch, 0.34);
+      if (isEpicPlus) {
+        ISO.drawGroundRing(
+          c,
+          d.x,
+          d.y,
+          d.groundZ,
+          (d.rarity === 'platinum' ? 0.78 : isHigh ? 0.62 : 0.44) + Math.sin(time * 5 + (d.phase || 0)) * 0.05,
+          cam,
+          cw,
+          ch,
+          (d.rarity === 'platinum' ? '#fffbeb' : d.color) + 'dd',
+          d.rarity === 'platinum' ? 2.6 : isHigh ? 2.2 : 1.6,
+          null
+        );
       }
+
+      const basePos = ISO.project(d.x, d.y, d.groundZ + 0.05, cam, cw, ch);
+      const itemPos = ISO.project(d.x, d.y, floatZ, cam, cw, ch);
+      const bx = basePos.x | 0;
+      const by = basePos.y | 0;
+
+      // 2. Pre-baked Vertical Rarity Light Beam (ZERO per-frame gradient allocations!)
+      const beamSp = this._beamSprites.get(d.rarity) || this._beamSprites.get('green');
+      if (beamSp) {
+        c.globalAlpha = pulse;
+        c.drawImage(beamSp.canvas, (bx - beamSp.hw) | 0, (by - beamSp.h + 2) | 0);
+        if (isEpicPlus) {
+          const moteCount = d.rarity === 'platinum' ? 4 : d.rarity === 'red' ? 3 : 2;
+          c.fillStyle = d.rarity === 'platinum' ? '#fef08a' : '#ffffff';
+          for (let m = 0; m < moteCount; m++) {
+            const frac = (time * 0.65 + (d.phase || 0) * 0.3 + m / moteCount) % 1;
+            const my = by - frac * beamSp.bh * 0.9;
+            const mx = bx + Math.sin(time * 5 + m * 2.1 + (d.phase || 0)) * (beamSp.hw * 0.55);
+            const sz = (1 - frac) * (d.rarity === 'platinum' ? 4.8 : d.rarity === 'red' ? 4 : 3);
+            c.globalAlpha = (1 - frac) * 0.9;
+            c.fillRect(mx - sz * 0.5, my - sz * 0.5, sz, sz);
+          }
+        }
+        c.globalAlpha = 1;
+      }
+
+      // 3. Pre-baked Loot Icon Badge + Outlined CJK Label (ZERO per-frame emoji/strokeText!)
+      const badge = this._getLootBadgeSprite(d);
+      const ix = itemPos.x | 0;
+      const iy = (itemPos.y - 10) | 0;
+      c.drawImage(badge.canvas, (ix - badge.cx) | 0, (iy - badge.cy) | 0);
     }
 
     _drawPickup(c, pk, cam, cw, ch, time) {
@@ -855,16 +1090,21 @@
 
       if (this.floatingTexts.length > 0) {
         ctx.textAlign = 'center';
-        ctx.lineWidth = 3.5;
-        ctx.strokeStyle = 'rgba(0,0,0,0.88)';
+        let lastSize = -1;
         for (let i = 0; i < this.floatingTexts.length; i++) {
           const ft = this.floatingTexts[i];
           const pos = ISO.project(ft.x, ft.y, ft.z, cam, cw, ch);
+          const px = pos.x | 0;
+          const py = pos.y | 0;
           ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 1.4);
-          ctx.font = `900 ${ft.size}px "Segoe UI", "Microsoft YaHei", sans-serif`;
-          ctx.strokeText(ft.text, pos.x, pos.y);
+          if (ft.size !== lastSize) {
+            ctx.font = `900 ${ft.size}px "Segoe UI", "Microsoft YaHei", sans-serif`;
+            lastSize = ft.size;
+          }
+          ctx.fillStyle = 'rgba(0,0,0,0.85)';
+          ctx.fillText(ft.text, px + 1, py + 1);
           ctx.fillStyle = ft.color;
-          ctx.fillText(ft.text, pos.x, pos.y);
+          ctx.fillText(ft.text, px, py);
         }
         ctx.globalAlpha = 1;
       }

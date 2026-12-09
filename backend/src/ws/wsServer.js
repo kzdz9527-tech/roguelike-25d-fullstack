@@ -1,5 +1,7 @@
 const { WebSocketServer, WebSocket } = require('ws');
 const { GameSession } = require('../engine/gameSession');
+const { getClientConfig } = require('../config/gameData');
+const tuning = require('../config/tuning');
 const store = require('../storage/store');
 
 const TICK_HZ = 20;
@@ -8,6 +10,17 @@ const SUBSTEP_DT = 1 / (TICK_HZ * 2);
 function attachWebSocketServer(httpServer) {
   const wss = new WebSocketServer({ server: httpServer, path: '/ws', perMessageDeflate: false });
   const sessions = new Map();
+
+  // Hot-apply tuning changes to all live sessions and connected frontends!
+  tuning.onChange((_newTuning, prevPlayer) => {
+    const clientCfg = getClientConfig();
+    for (const entry of sessions.values()) {
+      entry.session.applyLiveTuning(prevPlayer);
+      if (entry.ws.readyState === WebSocket.OPEN) {
+        entry.ws.send(JSON.stringify({ type: 'configUpdate', config: clientCfg }));
+      }
+    }
+  });
 
   wss.on('connection', (ws) => {
     const sessionId = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -41,13 +54,14 @@ function attachWebSocketServer(httpServer) {
     };
 
     // Send initial state + world seed + mutations
+    let lastSentInvVersion = session.player ? (session.player.invVersion || 1) : -1;
     sendJson({
       type: 'init',
       sessionId,
       seed: session.world.seed,
       planetId: session.planetId,
       mutations: session.world.mutations,
-      snapshot: session.getSnapshot(),
+      snapshot: session.getSnapshot(true),
       events: session.consumeEvents()
     });
 
@@ -68,9 +82,13 @@ function attachWebSocketServer(httpServer) {
       idleTickCounter = 0;
       lastSentState = session.state;
 
+      const curInvVer = session.player ? (session.player.invVersion || 1) : -1;
+      const needInv = curInvVer !== lastSentInvVersion;
+      if (needInv) lastSentInvVersion = curInvVer;
+
       sendJson({
         type: 'tick',
-        snapshot: session.getSnapshot(),
+        snapshot: session.getSnapshot(needInv),
         events
       });
     }, Math.round(1000 / TICK_HZ));
@@ -99,9 +117,6 @@ function attachWebSocketServer(httpServer) {
         case 'lotus_fan':
           session.performLotusFanAttack();
           break;
-        case 'select_draft':
-          session.selectDraftOption(Number(msg.index));
-          break;
         case 'set_difficulty':
           if (msg.difficultyId) session.setDifficulty(msg.difficultyId);
           break;
@@ -123,6 +138,32 @@ function attachWebSocketServer(httpServer) {
         case 'toggle_pause':
           session.togglePause();
           break;
+        case 'equip_item':
+          if (msg.uid) session.equipItem(msg.uid);
+          break;
+        case 'unequip_slot':
+          if (msg.slot) session.unequipSlot(msg.slot);
+          break;
+        case 'use_item':
+          if (msg.uid) session.useItem(msg.uid);
+          break;
+        case 'salvage_item':
+          if (msg.uid) session.salvageItem(msg.uid);
+          break;
+        case 'auto_equip_best':
+          session.autoEquipBest();
+          break;
+        case 'salvage_low_rarity':
+          session.salvageLowRarity();
+          break;
+        case 'cast_gear_skill':
+          if (msg.skillId) session.castGearSkill(msg.skillId, false);
+          break;
+        case 'toggle_auto_cast':
+          session.setAutoCastGearSkills(
+            msg.enabled !== undefined ? !!msg.enabled : !(session.player && session.player.autoCastGearSkills !== false)
+          );
+          break;
       }
     });
 
@@ -132,7 +173,43 @@ function attachWebSocketServer(httpServer) {
     });
   });
 
-  return wss;
+  return {
+    wss,
+    getActiveSessionsSummary() {
+      const list = [];
+      for (const [id, entry] of sessions.entries()) {
+        const s = entry.session;
+        const p = s.player || {};
+        list.push({
+          sessionId: id,
+          playerName: s.playerName,
+          planetId: s.planetId,
+          difficultyId: s.gm.difficultyId,
+          state: s.state,
+          timeSec: Math.round(s.time || 0),
+          hp: Math.ceil(p.hp || 0),
+          maxHp: p.maxHp || 0,
+          atk: p.baseDamage || 0,
+          gearPower: p.gearPower || 0,
+          kills: p.kills || 0,
+          gold: p.gold || 0,
+          enemies: s.enemies.length,
+          lootDrops: s.lootDrops.length,
+          bagCount: Array.isArray(p.inventory) ? p.inventory.length : 0
+        });
+      }
+      return list;
+    },
+    runActionOnSessions(action, targetSessionId = null) {
+      let affected = 0;
+      for (const [id, entry] of sessions.entries()) {
+        if (targetSessionId && id !== targetSessionId) continue;
+        entry.session.gmAction(action);
+        affected++;
+      }
+      return affected;
+    }
+  };
 }
 
 module.exports = { attachWebSocketServer };

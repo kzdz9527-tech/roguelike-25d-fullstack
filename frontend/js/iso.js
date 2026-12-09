@@ -75,6 +75,17 @@
       for (const [id, cfg] of Object.entries(defs)) {
         this.sprites[id] = this._bakeCubeSprite(cfg);
       }
+
+      // Pre-bake a single reusable soft black ellipse shadow sprite (eliminates per-entity path rasterization)
+      const shCanvas = document.createElement('canvas');
+      shCanvas.width = 64;
+      shCanvas.height = 32;
+      const shCtx = shCanvas.getContext('2d');
+      shCtx.fillStyle = '#000000';
+      shCtx.beginPath();
+      shCtx.ellipse(32, 16, 30, 14, 0, 0, Math.PI * 2);
+      shCtx.fill();
+      this._shadowCanvas = shCanvas;
     },
 
     _bakeCubeSprite(cfg) {
@@ -215,16 +226,23 @@
       const sp = this.sprites[spriteId] || this.sprites.grass;
       const sx = (ix - iy) * 32 - cam.x + cw * 0.5;
       const sy = (ix + iy) * 16 - wz * 26 - cam.y + ch * 0.5;
-      ctx.drawImage(sp.canvas, (sx - sp.cx + 0.5) | 0, (sy - sp.topY + 0.5) | 0);
+      ctx.drawImage(sp.canvas, Math.round(sx - sp.cx), Math.round(sy - sp.topY));
     },
 
     drawShadow(ctx, wx, wy, wz, radius, cam, cw, ch, alpha = 0.42) {
-      const center = this.project(wx, wy, wz + 0.02, cam, cw, ch);
-      const rx = radius * this.TILE_W * 0.62;
-      const ry = radius * this.TILE_H * 0.62;
+      const sx = (wx - wy) * 32 - cam.x + cw * 0.5;
+      const sy = (wx + wy) * 16 - (wz + 0.02) * 26 - cam.y + ch * 0.5;
+      const rx = radius * 39.68;
+      const ry = radius * 19.84;
+      if (this._shadowCanvas) {
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(this._shadowCanvas, (sx - rx) | 0, (sy - ry) | 0, (rx * 2 + 0.5) | 0, (ry * 2 + 0.5) | 0);
+        ctx.globalAlpha = 1;
+        return;
+      }
       ctx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
       ctx.beginPath();
-      ctx.ellipse(center.x, center.y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
     },
 

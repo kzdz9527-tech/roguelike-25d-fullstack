@@ -1,10 +1,17 @@
-const { DIFFICULTIES, BIOMES, SKILLS, UPGRADE_POOL } = require('../config/gameData');
+const { DIFFICULTIES, BIOMES, SKILLS } = require('../config/gameData');
+const tuning = require('../config/tuning');
+const {
+  RARITIES,
+  EQUIP_SLOTS,
+  PLATINUM_SETS,
+  generateEquipment,
+  generatePlatinumSet,
+  generateConsumable,
+  generateRandomLoot
+} = require('../config/lootData');
 const { VoxelWorld } = require('./world');
 const { createPlayer, createEnemy } = require('./entities');
 
-const GRAVITY = 25;
-const PLAYER_JUMP_VZ = 11.4;
-const MOB_JUMP_VZ = 10.6;
 const r2 = (n) => Math.round(n * 100) / 100;
 
 class GameSession {
@@ -64,15 +71,21 @@ class GameSession {
     this.lightnings = [];
     this.afterimages = [];
     this.pickups = [];
-    this.xpBlocks = [];
-    this.xpBlockSpawnTimer = 0;
-    this.draftOptions = [];
+    this.lootDrops = [];
     this.battleships = [];
 
     this.pendingEvents = [];
+    this._tickSfx = new Set();
+    this._tickParticles = 0;
+    this._autoCastGap = 0;
+    this._gmSetToggle = 0;
     this._runRecorded = false;
 
     this._initRun(true);
+  }
+
+  _bumpInvVersion() {
+    if (this.player) this.player.invVersion = (this.player.invVersion || 0) + 1;
   }
 
   _emit(evt) {
@@ -80,10 +93,14 @@ class GameSession {
   }
 
   _sfx(name) {
+    if (this._tickSfx.has(name)) return;
+    this._tickSfx.add(name);
     this._emit({ type: 'sfx', name });
   }
 
   _burstParticles(x, y, z, color, count = 10) {
+    if (this._tickParticles >= 10) return;
+    this._tickParticles++;
     this._emit({ type: 'particles', x, y, z, color, count });
   }
 
@@ -129,6 +146,7 @@ class GameSession {
     this._spawnAngleOffset = 0;
     this.nextBossKills = diff.bossEveryKills;
     this.time = 0;
+    this._autoCastGap = 0;
     this._runRecorded = false;
 
     this.enemies = [];
@@ -140,13 +158,12 @@ class GameSession {
     this.lightnings = [];
     this.afterimages = [];
     this.pickups = [];
-    this.xpBlocks = [];
-    this.xpBlockSpawnTimer = 0.5;
-    this.draftOptions = [];
+    this.lootDrops = [];
     this.battleships = [];
 
+    this.recalcPlayerStats();
     this.world.spawnChestNear(4.5, -3.5);
-    this._spawnXpBlocksAround(28, 3.0, 20.0);
+    this._spawnStarterLoot();
     this._spawnSurroundWave(diff.initialSpawn);
 
     this.state = keepStartScreen ? 'start' : 'playing';
@@ -161,7 +178,7 @@ class GameSession {
   startNewRun(planetId = null) {
     this._initRun(false, planetId);
     const pInfo = BIOMES[this.planetId] || { name: '❄️ 冰雪星球' };
-    this.toast(`🪐 已降落 ${pInfo.name}！击杀怪物无经验，拾取发光「经验方块」升级！`);
+    this.toast(`🪐 已降落 ${pInfo.name}！击杀怪物与开宝箱掉落 5 色光柱装备/道具，靠近自动拾取，按 B 打开背包穿戴！`);
   }
 
   returnToPlanets() {
@@ -224,7 +241,8 @@ class GameSession {
   }
 
   _stepVerticalPhysics(ent, dt, isPlayer = false) {
-    ent.vz -= GRAVITY * dt;
+    const phys = tuning.getTuning().physics;
+    ent.vz -= phys.gravity * dt;
     ent.z += ent.vz * dt;
     if (ent.squash > 0) ent.squash = Math.max(0, ent.squash - dt * 4.5);
 
@@ -253,7 +271,7 @@ class GameSession {
 
     const curTile = this.world.getTile(Math.floor(ent.x), Math.floor(ent.y));
     if (curTile.liquid && ent.z <= 0.8) {
-      ent.vz = isPlayer ? PLAYER_JUMP_VZ * 0.92 : MOB_JUMP_VZ * 0.9;
+      ent.vz = isPlayer ? phys.playerJumpVz * 0.92 : phys.mobJumpVz * 0.9;
       ent.z = 0.85;
       ent.onGround = false;
       this._burstParticles(ent.x, ent.y, 0.85, curTile.block === 'lava' ? '#fb923c' : '#38bdf8', 10);
@@ -268,7 +286,7 @@ class GameSession {
 
     if (!canGroundJump && !canAirJump) return false;
 
-    p.vz = PLAYER_JUMP_VZ;
+    p.vz = tuning.getTuning().physics.playerJumpVz;
     p.onGround = false;
     p.coyoteTimer = 0;
     p.jumpBuffer = 0;
@@ -710,7 +728,7 @@ class GameSession {
     p.attackTimer = 0.24 / Math.max(0.2, totalAspd);
 
     const ang = Math.atan2(p.aimY, p.aimX);
-    const dmg = this._calcDamage(1.05);
+    const dmg = this._calcDamage(tuning.getTuning().player.lotusSingleMult);
 
     this._sfx('lotusShot');
     this._spawnLotusProjectile(ang, dmg, 16.0, 1.05, p.lotusPierce, false);
@@ -729,7 +747,7 @@ class GameSession {
     const ang = Math.atan2(p.aimY, p.aimX);
     const count = p.fanCount;
     const totalSpread = Math.min(2.15, 0.95 + (count - 5) * 0.14);
-    const dmg = this._calcDamage(0.92);
+    const dmg = this._calcDamage(tuning.getTuning().player.lotusFanMult);
 
     this._sfx('lotusFan');
     this._shake(4.5);
@@ -811,15 +829,26 @@ class GameSession {
     this._burstParticles(x, y, z + 0.8, '#fde047', 28);
     this._spawnPickup(x, y, z, 'gold', 60);
     this._spawnPickup(x - 0.3, y + 0.2, z, 'hp', 45);
-    this.toast('📦 开启黄金宝箱！获得附魔赐福三选一！');
-    this.openUpgradeDraft();
+    const chestCount = Math.max(0, Math.round(tuning.getTuning().physics.chestDropCount));
+    for (let i = 0; i < chestCount; i++) {
+      const ang = (Math.PI * 2 * i) / Math.max(1, chestCount);
+      this._spawnLootDrop(
+        x + Math.cos(ang) * 0.45,
+        y + Math.sin(ang) * 0.45,
+        z,
+        generateRandomLoot({ minRarity: i === 0 ? 'purple' : 'blue', luckBoost: 0.7, dangerLevel: this.dangerLevel })
+      );
+    }
+    this.toast('📦 开启黄金宝箱！爆出高阶光柱装备与道具！');
   }
 
   _calcDamage(mult = 1) {
     if (this.gm.oneHitKill) return { amount: 99999, isCrit: true };
     const p = this.player;
     const isCrit = Math.random() < p.critChance;
-    const raw = p.baseDamage * mult * this.gm.damageMult * (isCrit ? 1.8 : 1);
+    const furyBoost = p.furyTimer > 0 ? p.furyAtkMult : 1;
+    const critMult = tuning.getTuning().player.critDamageMult || 1.8;
+    const raw = p.baseDamage * mult * furyBoost * this.gm.damageMult * (isCrit ? critMult : 1);
     return {
       amount: Math.max(1, Math.round(raw * (0.94 + Math.random() * 0.12))),
       isCrit
@@ -885,119 +914,822 @@ class GameSession {
       this._spawnPickup(e.x - 0.2, e.y + 0.2, e.groundZ, 'hp', e.isBoss ? 60 : 25);
     }
 
+    const phys = tuning.getTuning().physics;
     if (e.isBoss) {
       this._shake(14);
-      this.toast('🏆 领主 Boss 已被大肥鱼击败！掉落黄金宝箱！');
+      this.toast('🏆 领主 Boss 已被大肥鱼击败！爆出多道高阶光柱神装与黄金宝箱！');
+      const bCount = Math.max(0, Math.round(phys.bossDropCount));
+      for (let i = 0; i < bCount; i++) {
+        const ang = (Math.PI * 2 * i) / Math.max(1, bCount);
+        const loot = i === 0
+          ? generateRandomLoot({ minRarity: 'orange', luckBoost: 1.0, forceKind: 'equip', dangerLevel: this.dangerLevel })
+          : i === bCount - 1 && bCount >= 2
+            ? generateConsumable(Math.random() < 0.45 ? 'red' : 'orange')
+            : generateRandomLoot({ minRarity: 'purple', luckBoost: 0.85, dangerLevel: this.dangerLevel });
+        this._spawnLootDrop(e.x + Math.cos(ang) * 0.5, e.y + Math.sin(ang) * 0.5, e.groundZ, loot);
+      }
       const spawned = this.world.spawnChestNear(e.x, e.y);
       if (spawned) this._emit({ type: 'worldMutation', mutation: spawned.mutation });
-    } else if (p.kills >= this.nextBossKills && !this.enemies.some((m) => m.isBoss)) {
-      const diff = this.getDifficulty();
-      this.nextBossKills += diff.bossEveryKills;
-      const pt = this.world.findSpawnPointAround(p.x, p.y, 10, 15);
-      this.enemies.push(createEnemy('boss', pt.x, pt.y, this.dangerLevel, this.world.getGroundZ(pt.x, pt.y), null, diff));
-      this.toast('👹 警告：大体型像素领主 Boss 在附近苏醒了！');
-      this._shake(11);
+    } else {
+      const dropChance = e.type === 'enderman' || e.type === 'blaze' ? phys.eliteDropChance : phys.mobDropChance;
+      if (Math.random() < dropChance) {
+        const loot = generateRandomLoot({
+          dangerLevel: this.dangerLevel,
+          luckBoost: Math.min(1.5, (this.dangerLevel - 1) * 0.12)
+        });
+        this._spawnLootDrop(e.x, e.y, e.groundZ, loot);
+      }
+
+      if (p.kills >= this.nextBossKills && !this.enemies.some((m) => m.isBoss)) {
+        const diff = this.getDifficulty();
+        this.nextBossKills += diff.bossEveryKills;
+        const pt = this.world.findSpawnPointAround(p.x, p.y, 10, 15);
+        this.enemies.push(createEnemy('boss', pt.x, pt.y, this.dangerLevel, this.world.getGroundZ(pt.x, pt.y), null, diff));
+        this.toast('👹 警告：大体型像素领主 Boss 在附近苏醒了！');
+        this._shake(11);
+      }
     }
   }
 
-  _spawnXpBlocksAround(count = 6, minDist = 5.0, maxDist = 21.0) {
+  // ============ LOOT DROPS, LIGHT BEAMS, AUTO-PICKUP & EQUIPMENT ============
+
+  _spawnStarterLoot() {
     const p = this.player;
-    for (let i = 0; i < count; i++) {
-      if (this.xpBlocks.length >= 42) break;
-      let placed = null;
-      for (let attempt = 0; attempt < 24; attempt++) {
-        const ang = Math.random() * Math.PI * 2;
-        const d = minDist + Math.random() * (maxDist - minDist);
-        const ix = Math.floor(p.x + Math.cos(ang) * d);
-        const iy = Math.floor(p.y + Math.sin(ang) * d);
-        const tile = this.world.getTile(ix, iy);
-        if (tile.liquid || (tile.prop && tile.prop.tallObstacle)) continue;
-        const wx = ix + 0.5;
-        const wy = iy + 0.5;
-        if (this.xpBlocks.some((b) => Math.hypot(b.x - wx, b.y - wy) < 1.8)) continue;
-
-        const gz = this.world.getGroundZ(wx, wy);
-        let tier = 'small';
-        let spriteId = 'xp_block_s';
-        let value = 25;
-        let color = '#4ade80';
-        let scale = 0.46;
-
-        const roll = Math.random();
-        if (gz >= 5 || (gz >= 4 && roll < 0.45)) {
-          tier = 'epic';
-          spriteId = 'xp_block_l';
-          value = 140;
-          color = '#e879f9';
-          scale = 0.62;
-        } else if (gz >= 3 || (gz >= 2 && roll < 0.35)) {
-          tier = 'rare';
-          spriteId = 'xp_block_m';
-          value = 65;
-          color = '#38e8ff';
-          scale = 0.54;
-        }
-
-        placed = {
-          x: wx,
-          y: wy,
-          z: gz,
-          groundZ: gz,
-          tier,
-          spriteId,
-          value,
-          color,
-          scale,
-          phase: Math.random() * Math.PI * 2
-        };
-        break;
+    const starterSpecs = [
+      { ang: 0.4, dist: 3.4, item: generateEquipment('green', 1, 'weapon') },
+      { ang: 1.7, dist: 4.0, item: generateEquipment('blue', 1, 'boots') },
+      { ang: 3.0, dist: 4.4, item: generateEquipment('purple', 1, 'armor') },
+      { ang: 4.3, dist: 3.8, item: generateConsumable('blue', 'hp_potion') },
+      { ang: 5.5, dist: 4.8, item: generateConsumable('purple', 'fury_elixir') }
+    ];
+    for (const s of starterSpecs) {
+      let wx = p.x + Math.cos(s.ang) * s.dist;
+      let wy = p.y + Math.sin(s.ang) * s.dist;
+      if (!this.world.isStandableSpot(wx, wy, 0.4)) {
+        const pt = this.world.findSpawnPointAround(p.x, p.y, 3.0, 6.5);
+        wx = pt.x;
+        wy = pt.y;
       }
-      if (placed) this.xpBlocks.push(placed);
+      const gz = this.world.getGroundZ(wx, wy);
+      this._spawnLootDrop(wx, wy, gz, s.item, true);
     }
   }
 
-  _updateXpBlocks(dt) {
-    const p = this.player;
-
-    this.xpBlockSpawnTimer -= dt;
-    if (this.xpBlockSpawnTimer <= 0) {
-      this.xpBlockSpawnTimer = 1.6;
-      if (this.xpBlocks.length < 32) {
-        this._spawnXpBlocksAround(Math.min(6, 32 - this.xpBlocks.length), 6.5, 22.0);
-      }
+  _spawnLootDrop(x, y, groundZ, item, gentle = false) {
+    if (!item) return;
+    const phys = tuning.getTuning().physics;
+    const cap = Math.max(8, Math.round(phys.maxLootDrops || 64));
+    if (this.lootDrops.length >= cap) {
+      this.lootDrops.shift();
     }
+    const ang = Math.random() * Math.PI * 2;
+    const spd = gentle ? 0.6 : 1.6 + Math.random() * 1.9;
+    this.lootDrops.push({
+      id: item.uid,
+      x,
+      y,
+      groundZ,
+      z: groundZ + 0.55,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
+      vz: gentle ? 2.2 : 4.2 + Math.random() * 2.2,
+      life: Math.max(10, phys.lootLifeSec || 90),
+      age: 0,
+      phase: Math.random() * Math.PI * 2,
+      item
+    });
+  }
 
-    const magnetRange = this.gm.fullMagnet ? 55 : 2.15;
-    for (let i = this.xpBlocks.length - 1; i >= 0; i--) {
-      const xb = this.xpBlocks[i];
-      const dx = p.x - xb.x;
-      const dy = p.y - xb.y;
-      const dist = Math.hypot(dx, dy);
+  _updateLootDrops(dt) {
+    const p = this.player;
+    const phys = tuning.getTuning().physics;
+    const magnetRange = this.gm.fullMagnet ? 55 : Math.max(1, phys.lootMagnetRange || 4.2);
 
-      if (dist > 28) {
-        this.xpBlocks.splice(i, 1);
+    for (let i = this.lootDrops.length - 1; i >= 0; i--) {
+      const d = this.lootDrops[i];
+      d.life -= dt;
+      d.age += dt;
+      if (d.life <= 0) {
+        this.lootDrops.splice(i, 1);
         continue;
       }
 
-      const heightDiff = Math.abs(p.z - xb.z);
-      const canReach = this.gm.fullMagnet || heightDiff < 1.25;
-
-      if (canReach && dist < magnetRange) {
-        const pull = (this.gm.fullMagnet ? 18 : 7.8) * dt;
-        xb.x += (dx / (dist || 1)) * pull;
-        xb.y += (dy / (dist || 1)) * pull;
-        xb.z += (p.z - xb.z) * Math.min(1, dt * 8);
+      const floorZ = d.groundZ + 0.14;
+      if (d.z > floorZ || d.vz > 0) {
+        d.z += d.vz * dt;
+        d.vz -= 12.5 * dt;
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.groundZ = this.world.getGroundZ(d.x, d.y);
+        const curFloor = d.groundZ + 0.14;
+        if (d.z <= curFloor) {
+          d.z = curFloor;
+          d.vz = 0;
+          d.vx = 0;
+          d.vy = 0;
+        }
       }
 
-      if (dist < 0.85 && (this.gm.fullMagnet || Math.abs(p.z - xb.z) < 1.35)) {
-        this._sfx('pickup');
-        this._burstParticles(xb.x, xb.y, xb.z + 0.5, xb.color, xb.tier === 'epic' ? 18 : 10);
-        const label = xb.tier === 'epic' ? `+${xb.value} XP! ✨` : `+${xb.value} XP`;
-        this.addFloatingText(p.x, p.y, p.z + 1.55, label, xb.color, xb.tier === 'epic' ? 16 : 13);
-        this.xpBlocks.splice(i, 1);
-        this.gainXp(xb.value);
+      // Brief 0.35s pop-up grace so player sees the beam before magnetizing immediately on kill
+      if (d.age < 0.35) continue;
+
+      const dx = p.x - d.x;
+      const dy = p.y - d.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist < magnetRange) {
+        const pull = (this.gm.fullMagnet ? 20 : 10.5) * dt;
+        d.x += (dx / (dist || 1)) * pull;
+        d.y += (dy / (dist || 1)) * pull;
+        d.z += (p.z + 0.4 - d.z) * Math.min(1, dt * 8);
+      }
+
+      if (dist < 0.92) {
+        this._collectLootDrop(d);
+        this.lootDrops.splice(i, 1);
       }
     }
+  }
+
+  _collectLootDrop(drop) {
+    const p = this.player;
+    const item = drop.item;
+    const isHigh = item.rarity === 'orange' || item.rarity === 'red' || item.rarity === 'platinum';
+
+    this._sfx(isHigh ? 'levelUp' : 'pickup');
+    this._burstParticles(p.x, p.y, p.z + 0.7, item.color, isHigh ? 24 : 12);
+
+    let action = 'bag_equip';
+    let salvageGold = 0;
+    if (item.kind === 'equip' && !p.equipment[item.slot]) {
+      p.equipment[item.slot] = item;
+      this._bumpInvVersion();
+      this.recalcPlayerStats();
+      action = 'auto_equip';
+    } else if (item.kind === 'item') {
+      const existing = p.inventory.find((x) => x.kind === 'item' && x.stackKey === item.stackKey);
+      if (existing) {
+        existing.count = (existing.count || 1) + (item.count || 1);
+        this._bumpInvVersion();
+        action = 'bag_item';
+      } else if (p.inventory.length < p.maxInventory) {
+        p.inventory.push(item);
+        this._bumpInvVersion();
+        action = 'bag_item';
+      } else {
+        salvageGold = 30;
+        p.gold += salvageGold;
+        action = 'auto_salvage';
+      }
+    } else {
+      if (p.inventory.length < p.maxInventory) {
+        p.inventory.push(item);
+        this._bumpInvVersion();
+        action = 'bag_equip';
+      } else {
+        salvageGold = item.salvageGold || 15;
+        p.gold += salvageGold;
+        action = 'auto_salvage';
+      }
+    }
+
+    this._emit({
+      type: 'lootPickup',
+      item: {
+        name: item.name,
+        rarity: item.rarity,
+        rarityName: item.rarityName,
+        rarityShort: item.rarityShort,
+        color: item.color,
+        beamColor: item.beamColor,
+        kind: item.kind,
+        slot: item.slot || null,
+        slotName: item.slotName || null,
+        icon: item.icon || '',
+        power: item.power || null,
+        setName: item.setName || null,
+        activeSkill: item.activeSkill
+          ? { id: item.activeSkill.id, name: item.activeSkill.name, cd: item.activeSkill.cd, tier: item.activeSkill.tier }
+          : null,
+        action,
+        salvageGold
+      }
+    });
+  }
+
+  recalcPlayerStats() {
+    const p = this.player;
+    if (!p) return;
+    const prevMaxHp = p.maxHp || 150;
+
+    let bonusAtk = 0;
+    let bonusHp = 0;
+    let bonusMove = 0;
+    let bonusAspd = 0;
+    let bonusCrit = 0;
+    let bonusCdr = 0;
+    let bonusDr = 0;
+    let bonusLife = 0;
+    let bonusJumps = 0;
+    let bonusFan = 0;
+    let bonusPierce = 0;
+    let gearPower = 0;
+    const setCounts = {};
+    const nextSkills = [];
+
+    for (const slot of EQUIP_SLOTS) {
+      const eq = p.equipment[slot.id];
+      if (!eq || !eq.stats) continue;
+      const st = eq.stats;
+      gearPower += eq.power || 0;
+      if (st.atk) bonusAtk += st.atk;
+      if (st.maxHp) bonusHp += st.maxHp;
+      if (st.moveSpeed) bonusMove += st.moveSpeed;
+      if (st.attackSpeed) bonusAspd += st.attackSpeed;
+      if (st.critChance) bonusCrit += st.critChance;
+      if (st.cdr) bonusCdr += st.cdr;
+      if (st.damageReduce) bonusDr += st.damageReduce;
+      if (st.lifeOnKill) bonusLife += st.lifeOnKill;
+      if (st.maxJumps) bonusJumps += st.maxJumps;
+      if (st.fanCount) bonusFan += st.fanCount;
+      if (st.lotusPierce) bonusPierce += st.lotusPierce;
+
+      if (eq.setId && PLATINUM_SETS[eq.setId]) {
+        setCounts[eq.setId] = (setCounts[eq.setId] || 0) + 1;
+      }
+      if (eq.activeSkill && eq.activeSkill.id) {
+        nextSkills.push({
+          ...eq.activeSkill,
+          tier: eq.rarity,
+          slot: eq.slot,
+          sourceName: eq.name
+        });
+      }
+    }
+
+    const activeSets = [];
+    let setAtkMult = 1;
+    let gearCdrMult = 1;
+    for (const [setId, count] of Object.entries(setCounts)) {
+      const def = PLATINUM_SETS[setId];
+      if (!def) continue;
+      activeSets.push({
+        id: def.id,
+        name: def.name,
+        count,
+        maxCount: 6,
+        bonus2: def.bonus2,
+        bonus4: def.bonus4,
+        bonus6: def.bonus6
+      });
+      if (count >= 2) {
+        if (setId === 'set_astral_sovereign') {
+          setAtkMult *= 1.18;
+          gearCdrMult *= 0.88;
+        } else if (setId === 'set_primordial_lotus') {
+          bonusAspd += 0.25;
+          bonusCrit += 0.15;
+          bonusFan += 2;
+        }
+      }
+      if (count >= 4 && def.skill4) {
+        nextSkills.push({ ...def.skill4, sourceName: `${def.name} (4件套)` });
+      }
+      if (count >= 6 && def.skill6) {
+        nextSkills.push({ ...def.skill6, sourceName: `${def.name} (6件套)` });
+      }
+    }
+
+    p.maxHp = Math.max(50, Math.round(p.rawMaxHp + bonusHp));
+    if (p.maxHp > prevMaxHp) {
+      p.hp = Math.min(p.maxHp, p.hp + (p.maxHp - prevMaxHp));
+    } else {
+      p.hp = Math.min(p.maxHp, p.hp);
+    }
+    p.baseDamage = Math.max(1, Math.round((p.rawDamage + bonusAtk) * setAtkMult));
+    p.moveSpeedMult = Number((p.rawMoveSpeedMult + bonusMove).toFixed(3));
+    p.attackSpeedMult = Number((p.rawAttackSpeedMult + bonusAspd).toFixed(3));
+    p.cdrMult = Number(Math.max(0.25, p.rawCdrMult * Math.max(0.35, 1 - bonusCdr)).toFixed(3));
+    p.gearCdrMult = Number(gearCdrMult.toFixed(3));
+    p.critChance = Number(Math.min(0.95, p.rawCritChance + bonusCrit).toFixed(3));
+    p.lifeOnKill = Math.round(p.rawLifeOnKill + bonusLife);
+    p.damageReduce = Number(Math.min(0.75, bonusDr).toFixed(3));
+    p.maxJumps = Math.max(1, p.rawMaxJumps + bonusJumps);
+    p.fanCount = Math.max(1, p.rawFanCount + bonusFan);
+    p.lotusPierce = Math.max(1, p.rawLotusPierce + bonusPierce);
+    p.gearPower = gearPower;
+    p.activeSets = activeSets;
+    p.activeGearSkills = nextSkills;
+
+    const validSkillIds = new Set(nextSkills.map((s) => s.id));
+    if (!p.gearSkillCooldowns) p.gearSkillCooldowns = {};
+    for (const k of Object.keys(p.gearSkillCooldowns)) {
+      if (!validSkillIds.has(k)) delete p.gearSkillCooldowns[k];
+    }
+    for (const sk of nextSkills) {
+      if (p.gearSkillCooldowns[sk.id] === undefined) p.gearSkillCooldowns[sk.id] = 0;
+    }
+  }
+
+  setAutoCastGearSkills(enabled) {
+    if (!this.player) return;
+    this.player.autoCastGearSkills = !!enabled;
+    this.toast(this.player.autoCastGearSkills ? '⚡ 装备/套装主动技：已开启自动释放' : '⏸️ 装备/套装主动技：已切换为手动释放');
+  }
+
+  _pickNearestEnemies(maxCount = 5, maxRange = 14.5) {
+    const p = this.player;
+    const list = [];
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.hp <= 0) continue;
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      if (d <= maxRange) list.push({ e, d });
+    }
+    list.sort((a, b) => a.d - b.d);
+    return list.slice(0, maxCount).map((x) => x.e);
+  }
+
+  _spawnGearSlash(ang, range, arc, flip = false) {
+    const p = this.player;
+    const stars = [];
+    for (let i = 0; i < 6; i++) {
+      stars.push({ u: 0.08 + (i / 5) * 0.84, r: 0.8 + (i % 2 === 0 ? 0.14 : -0.14), size: 2.5 });
+    }
+    this.slashes.push({
+      x: p.x,
+      y: p.y,
+      z: p.z + 0.75,
+      angle: ang,
+      range,
+      arc,
+      flip,
+      seed: Math.floor(Math.random() * 10),
+      stars,
+      life: 0.28,
+      maxLife: 0.28
+    });
+  }
+
+  _spawnGearMeteors(count, radius, dmgMult, color) {
+    const p = this.player;
+    const targets = this._pickNearestEnemies(count, 13);
+    const dmg = this._calcDamage(dmgMult);
+    for (let i = 0; i < count; i++) {
+      let tx;
+      let ty;
+      if (targets.length > 0) {
+        const t = targets[i % targets.length];
+        tx = t.x + (Math.random() - 0.5) * 1.1;
+        ty = t.y + (Math.random() - 0.5) * 1.1;
+      } else {
+        const ang = (Math.PI * 2 * i) / Math.max(1, count);
+        tx = p.x + Math.cos(ang) * 4.5;
+        ty = p.y + Math.sin(ang) * 4.5;
+      }
+      const gz = this.world.getGroundZ(tx, ty);
+      this.meteors.push({
+        x: tx,
+        y: ty,
+        groundZ: gz,
+        z: gz + 9.0 + i * 1.1,
+        vz: 16.5,
+        delay: i * 0.1,
+        radius,
+        damage: dmg,
+        color
+      });
+    }
+  }
+
+  castGearSkill(skillId, isAuto = false) {
+    if (this.state !== 'playing' || !this.player) return false;
+    const p = this.player;
+    const sk = (p.activeGearSkills || []).find((s) => s.id === skillId);
+    if (!sk) return false;
+
+    const curCd = p.gearSkillCooldowns[skillId] || 0;
+    if (!this.gm.noCooldown && curCd > 0) return false;
+
+    const hasteFactor = p.hasteTimer > 0 ? 0.85 : 1;
+    const finalCd = Math.max(1.2, sk.cd * p.cdrMult * (p.gearCdrMult || 1) * hasteFactor);
+    p.gearSkillCooldowns[skillId] = this.gm.noCooldown ? 0 : finalCd;
+
+    const aimAng = Math.atan2(p.aimY, p.aimX);
+    const canSpawnProj = () => this.projectiles.length < 100;
+
+    switch (skillId) {
+      case 'red_crimson_lotus': {
+        const dmg = this._calcDamage(1.85);
+        this._sfx('lotusFan');
+        this._shake(5);
+        this._spawnGearSlash(aimAng, p.slashRange * 1.3, 2.5, false);
+        for (let i = 0; i < 8 && canSpawnProj(); i++) {
+          const a = aimAng + (Math.PI * 2 * i) / 8;
+          this._spawnLotusProjectile(a, dmg, 14.5, 0.95, Math.max(2, p.lotusPierce), true);
+        }
+        this._damageEnemiesInRadius(p.x, p.y, 4.2, dmg, { knockback: 3.2, burnDuration: 2.5, burnDps: Math.round(dmg.amount * 0.25) });
+        this.addFloatingText(p.x, p.y, p.z + 1.7, '赤霄莲刃斩!', '#f87171', 15);
+        break;
+      }
+      case 'red_abyss_gaze': {
+        const dmg = this._calcDamage(2.4);
+        const targets = this._pickNearestEnemies(3, 13);
+        this._sfx('lance');
+        for (const t of targets) {
+          this.lightnings.push({ x1: t.x, y1: t.y, z1: t.z + 6.5, x2: t.x, y2: t.y, z2: t.z + 0.6, life: 0.28, maxLife: 0.28 });
+          this._applyDamageToEnemy(t, dmg, { stun: 1.2, knockback: 2.2 });
+          this._triggerChainLightning(t, dmg, 2);
+        }
+        this.addFloatingText(p.x, p.y, p.z + 1.7, '绯红裁决!', '#f87171', 15);
+        break;
+      }
+      case 'red_blood_aegis': {
+        const dmg = this._calcDamage(1.7);
+        const heal = Math.round(p.maxHp * 0.12);
+        p.hp = Math.min(p.maxHp, p.hp + heal);
+        p.invulnTimer = Math.max(p.invulnTimer, 1.5);
+        this._sfx('nova');
+        this._shake(6);
+        this.shockwaves.push({ x: p.x, y: p.y, z: p.groundZ, radius: 0.4, maxRadius: 5.2, life: 0.36, maxLife: 0.36, color: '#ef4444' });
+        this._damageEnemiesInRadius(p.x, p.y, 5.2, dmg, { knockback: 4.5, burnDuration: 3.0, burnDps: Math.round(dmg.amount * 0.3) });
+        this.addFloatingText(p.x, p.y, p.z + 1.7, `红莲护环 +${heal}HP`, '#fb7185', 15);
+        break;
+      }
+      case 'red_phantom_step': {
+        const dmg = this._calcDamage(1.9);
+        p.hasteTimer = Math.max(p.hasteTimer, 3.2);
+        this._sfx('haste');
+        for (let k = -1; k <= 1 && canSpawnProj(); k++) {
+          const a = aimAng + k * 0.22;
+          this.projectiles.push({
+            fromPlayer: true, kind: 'wave', x: p.x, y: p.y, z: p.z + 0.78,
+            vx: Math.cos(a) * 16.5, vy: Math.sin(a) * 16.5, radius: 0.55,
+            damage: dmg, pierce: 5, hitIds: new Set(), life: 1.1, maxLife: 1.1, color: '#ef4444'
+          });
+        }
+        this.addFloatingText(p.x, p.y, p.z + 1.7, '赤虹突袭!', '#f87171', 15);
+        break;
+      }
+      case 'red_star_meteor': {
+        this._sfx('meteor');
+        this._spawnGearMeteors(3, 2.4, 2.2, '#ef4444');
+        this.addFloatingText(p.x, p.y, p.z + 1.7, '猩红星陨!', '#f87171', 15);
+        break;
+      }
+      case 'red_soul_reaper': {
+        const dmg = this._calcDamage(2.0);
+        this._sfx('nova');
+        this.shockwaves.push({ x: p.x, y: p.y, z: p.groundZ, radius: 0.3, maxRadius: 5.8, life: 0.36, maxLife: 0.36, color: '#fb7185' });
+        let hits = 0;
+        for (const e of [...this.enemies]) {
+          if (e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) <= 5.8 + e.radius) {
+            this._applyDamageToEnemy(e, dmg, { knockback: 2.8, srcX: p.x, srcY: p.y });
+            hits++;
+          }
+        }
+        const heal = Math.min(Math.round(p.maxHp * 0.25), hits * 6);
+        if (heal > 0) p.hp = Math.min(p.maxHp, p.hp + heal);
+        this.addFloatingText(p.x, p.y, p.z + 1.7, heal > 0 ? `血印收割 +${heal}HP` : '血印收割!', '#fb7185', 15);
+        break;
+      }
+      case 'plat_celestial_arc': {
+        const dmg = this._calcDamage(2.6);
+        this._sfx('lotusFan');
+        this._shake(6);
+        this._spawnGearSlash(aimAng, p.slashRange * 1.5, 2.9, false);
+        this._spawnGearSlash(aimAng + Math.PI, p.slashRange * 1.4, 2.4, true);
+        for (let i = 0; i < 10 && canSpawnProj(); i++) {
+          const a = aimAng + (Math.PI * 2 * i) / 10;
+          this.projectiles.push({
+            fromPlayer: true, kind: 'lance', x: p.x, y: p.y, z: p.z + 0.8,
+            vx: Math.cos(a) * 18.5, vy: Math.sin(a) * 18.5, radius: 0.48,
+            damage: dmg, pierce: 4, chainCount: 1, hitIds: new Set(), life: 1.0, maxLife: 1.0, color: '#fef3c7'
+          });
+        }
+        this.addFloatingText(p.x, p.y, p.z + 1.8, '穹光天罚斩!', '#fef08a', 16);
+        break;
+      }
+      case 'plat_aurora_storm': {
+        const dmg = this._calcDamage(3.0);
+        const targets = this._pickNearestEnemies(5, 14);
+        this._sfx('lance');
+        this._shake(5);
+        for (const t of targets) {
+          this.lightnings.push({ x1: t.x, y1: t.y, z1: t.z + 7.2, x2: t.x, y2: t.y, z2: t.z + 0.6, life: 0.3, maxLife: 0.3 });
+          this._applyDamageToEnemy(t, dmg, { stun: 1.5, knockback: 2.5 });
+          this._triggerChainLightning(t, dmg, 3);
+        }
+        this.addFloatingText(p.x, p.y, p.z + 1.8, '圣辉极光雷暴!', '#fef08a', 16);
+        break;
+      }
+      case 'plat_immortal_sanctuary': {
+        const dmg = this._calcDamage(2.4);
+        const heal = Math.round(p.maxHp * 0.2);
+        p.hp = Math.min(p.maxHp, p.hp + heal);
+        p.invulnTimer = Math.max(p.invulnTimer, 2.2);
+        this._sfx('nova');
+        this._shake(7);
+        this.shockwaves.push({ x: p.x, y: p.y, z: p.groundZ, radius: 0.4, maxRadius: 6.4, life: 0.42, maxLife: 0.42, color: '#fef08a' });
+        this._damageEnemiesInRadius(p.x, p.y, 6.4, dmg, { knockback: 5.5, stun: 1.2 });
+        this.addFloatingText(p.x, p.y, p.z + 1.8, `白金圣域 +${heal}HP`, '#fef08a', 16);
+        break;
+      }
+      case 'plat_chrono_surge': {
+        const dmg = this._calcDamage(2.2);
+        p.hasteTimer = Math.max(p.hasteTimer, 4.2);
+        p.furyTimer = Math.max(p.furyTimer, 4.2);
+        p.furyAtkMult = Math.max(p.furyAtkMult, 1.45);
+        this._sfx('haste');
+        for (let i = 0; i < 4 && canSpawnProj(); i++) {
+          const a = aimAng + (Math.PI * 2 * i) / 4;
+          this.projectiles.push({
+            fromPlayer: true, kind: 'wave', x: p.x, y: p.y, z: p.z + 0.8,
+            vx: Math.cos(a) * 17.5, vy: Math.sin(a) * 17.5, radius: 0.62,
+            damage: dmg, pierce: 6, hitIds: new Set(), life: 1.15, maxLife: 1.15, color: '#fef3c7'
+          });
+        }
+        this.addFloatingText(p.x, p.y, p.z + 1.8, '辉光时空疾驰!', '#fef08a', 16);
+        break;
+      }
+      case 'plat_supernova_rain': {
+        this._sfx('meteor');
+        this._spawnGearMeteors(5, 2.8, 2.9, '#fef08a');
+        this.addFloatingText(p.x, p.y, p.z + 1.8, '白金超新星陨!', '#fef08a', 16);
+        break;
+      }
+      case 'plat_astral_beam': {
+        const dmg = this._calcDamage(2.8);
+        const heal = Math.round(p.maxHp * 0.1);
+        p.hp = Math.min(p.maxHp, p.hp + heal);
+        const targets = this._pickNearestEnemies(3, 14);
+        this._sfx('lance');
+        for (let i = 0; i < 3 && canSpawnProj(); i++) {
+          const t = targets[i];
+          const a = t ? Math.atan2(t.y - p.y, t.x - p.x) : aimAng + (i - 1) * 0.25;
+          this.projectiles.push({
+            fromPlayer: true, kind: 'lance', x: p.x, y: p.y, z: p.z + 0.85,
+            vx: Math.cos(a) * 20, vy: Math.sin(a) * 20, radius: 0.55,
+            damage: dmg, pierce: 6, chainCount: 3, hitIds: new Set(), life: 1.1, maxLife: 1.1, color: '#fffbeb'
+          });
+        }
+        this.addFloatingText(p.x, p.y, p.z + 1.8, '苍穹星芒贯射!', '#fffbeb', 16);
+        break;
+      }
+      case 'set_sovereign_judgment': {
+        const dmg = this._calcDamage(3.6);
+        const targets = this._pickNearestEnemies(6, 14.5);
+        this._sfx('lance');
+        this._shake(8);
+        for (const t of targets) {
+          this.lightnings.push({ x1: t.x, y1: t.y, z1: t.z + 8.0, x2: t.x, y2: t.y, z2: t.z + 0.5, life: 0.34, maxLife: 0.34 });
+          this._applyDamageToEnemy(t, dmg, { stun: 1.5, knockback: 3.0 });
+          this._triggerChainLightning(t, dmg, 2);
+        }
+        this._spawnGearMeteors(4, 3.0, 3.6, '#fef08a');
+        this.addFloatingText(p.x, p.y, p.z + 2.0, '【4件套】星穹天罚矩阵!', '#fef08a', 17);
+        break;
+      }
+      case 'set_sovereign_fleet': {
+        const dmg = this._calcDamage(4.5);
+        p.furyTimer = Math.max(p.furyTimer, 5.0);
+        p.furyAtkMult = Math.max(p.furyAtkMult, 1.65);
+        p.invulnTimer = Math.max(p.invulnTimer, 3.0);
+        this._skillBattleship((p.skillLevels.battleship || 1) + 2);
+        this.shockwaves.push({ x: p.x, y: p.y, z: p.groundZ, radius: 0.5, maxRadius: 8.0, life: 0.48, maxLife: 0.48, color: '#fffbeb' });
+        this._damageEnemiesInRadius(p.x, p.y, 8.0, dmg, { knockback: 6.5, stun: 1.6 });
+        this.addFloatingText(p.x, p.y, p.z + 2.1, '【6件套】白金皇权舰队!', '#fffbeb', 18);
+        break;
+      }
+      case 'set_lotus_tempest': {
+        const dmg = this._calcDamage(3.4);
+        this._sfx('lotusFan');
+        this._shake(7);
+        this._spawnGearSlash(aimAng, p.slashRange * 1.65, 3.14, false);
+        this._spawnGearSlash(aimAng + Math.PI, p.slashRange * 1.65, 3.14, true);
+        for (let i = 0; i < 16 && canSpawnProj(); i++) {
+          const a = aimAng + (Math.PI * 2 * i) / 16;
+          this._spawnLotusProjectile(a, dmg, 15.5, 1.08, Math.max(4, p.lotusPierce + 2), true);
+        }
+        this.addFloatingText(p.x, p.y, p.z + 2.0, '【4件套】太初万莲风暴!', '#fef08a', 17);
+        break;
+      }
+      case 'set_lotus_ascension': {
+        const dmg = this._calcDamage(5.0);
+        const heal = Math.round(p.maxHp * 0.4);
+        p.hp = Math.min(p.maxHp, p.hp + heal);
+        p.hasteTimer = Math.max(p.hasteTimer, 6.0);
+        p.furyTimer = Math.max(p.furyTimer, 6.0);
+        p.furyAtkMult = Math.max(p.furyAtkMult, 1.8);
+        p.invulnTimer = Math.max(p.invulnTimer, 2.5);
+        this._sfx('nova');
+        this._shake(10);
+        this.shockwaves.push({ x: p.x, y: p.y, z: p.groundZ, radius: 0.5, maxRadius: 8.5, life: 0.5, maxLife: 0.5, color: '#fffbeb' });
+        this._damageEnemiesInRadius(p.x, p.y, 8.5, dmg, { knockback: 7.0, stun: 1.8 });
+        for (let i = 0; i < 24 && canSpawnProj(); i++) {
+          const a = aimAng + (Math.PI * 2 * i) / 24;
+          this._spawnLotusProjectile(a, this._calcDamage(2.6), 16.2, 1.05, Math.max(4, p.lotusPierce + 2), true);
+        }
+        this.addFloatingText(p.x, p.y, p.z + 2.1, `【6件套】白金莲华登神 +${heal}HP!`, '#fffbeb', 18);
+        break;
+      }
+      default:
+        return false;
+    }
+
+    this._emit({ type: 'gearSkillPulse', skillId, isAuto });
+    return true;
+  }
+
+  equipItem(uid) {
+    const p = this.player;
+    const idx = p.inventory.findIndex((x) => x.uid === uid && x.kind === 'equip');
+    if (idx < 0) return;
+    const item = p.inventory.splice(idx, 1)[0];
+    const prev = p.equipment[item.slot];
+    if (prev) p.inventory.splice(idx, 0, prev);
+    p.equipment[item.slot] = item;
+    this._bumpInvVersion();
+    this.recalcPlayerStats();
+    this._sfx('pickup');
+    this.toast(`⚔️ 已穿戴 [${item.rarityShort}] ${item.icon}${item.name}`);
+  }
+
+  unequipSlot(slotId) {
+    const p = this.player;
+    const eq = p.equipment[slotId];
+    if (!eq) return;
+    if (p.inventory.length >= p.maxInventory) {
+      this.toast('🎒 背包已满，请先分解部分装备！');
+      return;
+    }
+    p.equipment[slotId] = null;
+    p.inventory.push(eq);
+    this._bumpInvVersion();
+    this.recalcPlayerStats();
+    this._sfx('pickup');
+    this.toast(`📦 已卸下 ${eq.icon}${eq.name}`);
+  }
+
+  useItem(uid) {
+    const p = this.player;
+    const idx = p.inventory.findIndex((x) => x.uid === uid && x.kind === 'item');
+    if (idx < 0) return;
+    const item = p.inventory[idx];
+    const eff = item.effect || {};
+
+    if (item.itemType === 'hp_potion') {
+      const healAmt = Math.round(p.maxHp * (eff.healPct || 0.35));
+      p.hp = Math.min(p.maxHp, p.hp + healAmt);
+      if (item.rarity === 'orange') p.invulnTimer = Math.max(p.invulnTimer, 1.5);
+      if (item.rarity === 'red') p.invulnTimer = Math.max(p.invulnTimer, 2.5);
+      if (item.rarity === 'platinum') p.invulnTimer = Math.max(p.invulnTimer, 4.0);
+      this._sfx('pickup');
+      this._burstParticles(p.x, p.y, p.z + 0.8, '#34d399', 22);
+      this.addFloatingText(p.x, p.y, p.z + 1.6, `+${healAmt} HP`, '#34d399', 16);
+      this.toast(`🧪 使用 ${item.name}，恢复 ${healAmt} 生命！`);
+    } else if (item.itemType === 'fury_elixir') {
+      const dur = eff.duration || 7;
+      p.furyTimer = Math.max(p.furyTimer, dur);
+      p.furyAtkMult = Math.max(p.furyAtkMult, eff.atkMult || 1.4);
+      p.hasteTimer = Math.max(p.hasteTimer, dur);
+      this._sfx('haste');
+      this._burstParticles(p.x, p.y, p.z + 0.8, '#f97316', 26);
+      this.addFloatingText(p.x, p.y, p.z + 1.7, `🔥 狂暴激发!`, '#fb923c', 16);
+      this.toast(`🔥 使用 ${item.name}！${dur}秒攻击暴涨 + 极速加速！`);
+    } else if (item.itemType === 'enchant_tome') {
+      const atkGain = eff.atk || 4;
+      const hpGain = eff.maxHp || 12;
+      p.rawDamage += atkGain;
+      p.rawMaxHp += hpGain;
+      this.recalcPlayerStats();
+      if (eff.heal) p.hp = Math.min(p.maxHp, p.hp + eff.heal);
+      const skillKeys = Object.keys(p.skillLevels);
+      let skillMsg = '';
+      if (eff.allSkillUp) {
+        for (const k of skillKeys) p.skillLevels[k] = (p.skillLevels[k] || 1) + eff.allSkillUp;
+        skillMsg = ' · 全技能+1级';
+      } else if (eff.skillUp && skillKeys.length > 0) {
+        const pick = skillKeys[Math.floor(Math.random() * skillKeys.length)];
+        p.skillLevels[pick] = (p.skillLevels[pick] || 1) + eff.skillUp;
+        skillMsg = ' · 随机技能+1级';
+      }
+      if (eff.resetCd) {
+        for (const k of Object.keys(p.skillCooldowns)) p.skillCooldowns[k] = 0;
+        skillMsg += ' · 全冷却刷新';
+      }
+      this._sfx('levelUp');
+      this._burstParticles(p.x, p.y, p.z + 0.8, '#c084fc', 24);
+      this.addFloatingText(p.x, p.y, p.z + 1.7, `✨ 攻击+${atkGain} 生命+${hpGain}`, '#e879f9', 15);
+      this.toast(`📜 阅读 ${item.name}！永久 攻击+${atkGain} · 生命+${hpGain}${skillMsg}`);
+    } else if (item.itemType === 'star_beacon') {
+      for (const k of Object.keys(p.skillCooldowns)) p.skillCooldowns[k] = 0;
+      const ships = eff.ships || 1;
+      const lv = (p.skillLevels.battleship || 1) + (item.rarity === 'purple' || item.rarity === 'orange' || item.rarity === 'red' || item.rarity === 'platinum' ? 1 : 0);
+      for (let s = 0; s < ships; s++) this._skillBattleship(lv);
+      this.toast(`🚀 激活 ${item.name}！全技能刷新 + 召唤 ${ships} 艘星舰！`);
+    } else if (item.itemType === 'gem_pouch') {
+      const gold = eff.gold || 50;
+      p.gold += gold;
+      this._sfx('pickup');
+      this._burstParticles(p.x, p.y, p.z + 0.8, '#4ade80', 18);
+      this.addFloatingText(p.x, p.y, p.z + 1.6, `+${gold} 💎`, '#4ade80', 16);
+      this.toast(`💎 打开 ${item.name}，获得 ${gold} 绿宝石！`);
+    }
+
+    item.count = (item.count || 1) - 1;
+    if (item.count <= 0) {
+      p.inventory.splice(idx, 1);
+    }
+    this._bumpInvVersion();
+  }
+
+  salvageItem(uid) {
+    const p = this.player;
+    const idx = p.inventory.findIndex((x) => x.uid === uid && x.kind === 'equip');
+    if (idx < 0) return;
+    const item = p.inventory.splice(idx, 1)[0];
+    this._bumpInvVersion();
+    const gold = item.salvageGold || 15;
+    p.gold += gold;
+    this._sfx('pickup');
+    this.toast(`♻️ 分解 ${item.name}，获得 ${gold} 💎`);
+  }
+
+  autoEquipBest() {
+    const p = this.player;
+    let changed = 0;
+    for (const slot of EQUIP_SLOTS) {
+      const cur = p.equipment[slot.id];
+      let bestIdx = -1;
+      let bestPower = cur ? (cur.power || 0) : -1;
+      for (let i = 0; i < p.inventory.length; i++) {
+        const it = p.inventory[i];
+        if (it.kind === 'equip' && it.slot === slot.id && (it.power || 0) > bestPower) {
+          bestPower = it.power || 0;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx >= 0) {
+        const chosen = p.inventory.splice(bestIdx, 1)[0];
+        if (cur) p.inventory.push(cur);
+        p.equipment[slot.id] = chosen;
+        changed++;
+      }
+    }
+    if (changed > 0) {
+      this._bumpInvVersion();
+      this.recalcPlayerStats();
+      this._sfx('levelUp');
+      this.toast(`⚡ 一键换装完成！已更新 ${changed} 件最强装备（总战力 ${p.gearPower}）`);
+    } else {
+      this.toast('⚡ 当前已穿戴背包中最强装备！');
+    }
+  }
+
+  salvageLowRarity() {
+    const p = this.player;
+    let count = 0;
+    let totalGold = 0;
+    for (let i = p.inventory.length - 1; i >= 0; i--) {
+      const it = p.inventory[i];
+      if (it.kind === 'equip' && (it.rarity === 'green' || it.rarity === 'blue')) {
+        totalGold += it.salvageGold || 15;
+        count++;
+        p.inventory.splice(i, 1);
+      }
+    }
+    if (count > 0) {
+      this._bumpInvVersion();
+      p.gold += totalGold;
+      this._sfx('pickup');
+      this.toast(`♻️ 已分解 ${count} 件绿/蓝装，获得 ${totalGold} 💎`);
+    } else {
+      this.toast('♻️ 背包中没有可分解的绿/蓝装备');
+    }
+  }
+
+  applyLiveTuning(prevPlayer) {
+    const pt = tuning.getTuning().player;
+    const p = this.player;
+    if (!p) return;
+    if (prevPlayer) {
+      p.rawMaxHp = Math.max(50, p.rawMaxHp + (pt.maxHp - prevPlayer.maxHp));
+      p.rawDamage = Math.max(1, p.rawDamage + (pt.baseDamage - prevPlayer.baseDamage));
+      p.rawAttackSpeedMult = Math.max(0.2, p.rawAttackSpeedMult + (pt.attackSpeedMult - prevPlayer.attackSpeedMult));
+      p.rawCritChance = Math.max(0, p.rawCritChance + (pt.critChance - prevPlayer.critChance));
+      p.rawCdrMult = Math.max(0.25, p.rawCdrMult + (pt.cdrMult - prevPlayer.cdrMult));
+      p.rawLifeOnKill = Math.max(0, p.rawLifeOnKill + (pt.lifeOnKill - prevPlayer.lifeOnKill));
+      p.rawMaxJumps = Math.max(1, p.rawMaxJumps + (pt.maxJumps - prevPlayer.maxJumps));
+      p.rawFanCount = Math.max(1, p.rawFanCount + (pt.fanCount - prevPlayer.fanCount));
+      p.rawLotusPierce = Math.max(1, p.rawLotusPierce + (pt.lotusPierce - prevPlayer.lotusPierce));
+    }
+    p.baseSpeed = pt.baseSpeed;
+    p.fanBaseCd = pt.fanBaseCd;
+    p.lotusBlastRadius = pt.lotusBlastRadius;
+    p.maxInventory = Math.max(10, Math.round(pt.maxInventory));
+    this.recalcPlayerStats();
+    this.toast('⚙️ 后台数值参数已实时热更新！');
   }
 
   _spawnPickup(x, y, groundZ, type, value) {
@@ -1026,35 +1758,14 @@ class GameSession {
       p.xp -= p.xpToNext;
       p.level += 1;
       p.xpToNext = this.xpNeededForLevel(p.level);
-      p.maxHp += 14;
+      p.rawMaxHp += 14;
+      p.rawDamage += 3;
+      this.recalcPlayerStats();
       p.hp = Math.min(p.maxHp, p.hp + 30);
       this._sfx('levelUp');
-      this.openUpgradeDraft();
+      this._burstParticles(p.x, p.y, p.z + 0.8, '#e879f9', 20);
+      this.toast(`⬆️ 升级至 Lv.${p.level}！（生命+14 · 攻击+3）`);
     }
-  }
-
-  openUpgradeDraft() {
-    this.input.leftDown = false;
-    this.input.rightDown = false;
-    const pool = [...UPGRADE_POOL];
-    const picks = [];
-    for (let i = 0; i < 3 && pool.length > 0; i++) {
-      const idx = Math.floor(Math.random() * pool.length);
-      picks.push(pool.splice(idx, 1)[0]);
-    }
-    this.draftOptions = picks;
-    this.state = 'draft';
-  }
-
-  selectDraftOption(index) {
-    if (this.state !== 'draft') return;
-    const opt = this.draftOptions[index];
-    if (!opt) return;
-    opt.apply(this);
-    this.draftOptions = [];
-    this.state = 'playing';
-    this.toast(`✨ 附魔强化：${opt.name}`);
-    this._burstParticles(this.player.x, this.player.y, this.player.z + 0.8, '#e879f9', 24);
   }
 
   _getMoveInputWorld() {
@@ -1080,11 +1791,49 @@ class GameSession {
 
     const p = this.player;
 
+    const phys = tuning.getTuning().physics;
     const distOrigin = Math.hypot(p.x, p.y);
-    this.dangerLevel = Math.max(1, 1 + Math.floor(this.time / 40 + distOrigin / 45 + (p.level - 1) * 0.4));
+    this.dangerLevel = Math.max(
+      1,
+      1 + Math.floor(this.time / Math.max(5, phys.dangerTimeStep) + distOrigin / Math.max(5, phys.dangerDistStep) + (p.level - 1) * 0.4)
+    );
 
     for (const k of Object.keys(p.skillCooldowns)) {
       if (p.skillCooldowns[k] > 0) p.skillCooldowns[k] = Math.max(0, p.skillCooldowns[k] - dt);
+    }
+    if (p.gearSkillCooldowns) {
+      for (const k of Object.keys(p.gearSkillCooldowns)) {
+        if (p.gearSkillCooldowns[k] > 0) p.gearSkillCooldowns[k] = Math.max(0, p.gearSkillCooldowns[k] - dt);
+      }
+    }
+    if (this._autoCastGap > 0) this._autoCastGap = Math.max(0, this._autoCastGap - dt);
+    if (p.autoCastGearSkills !== false && this._autoCastGap <= 0 && p.activeGearSkills && p.activeGearSkills.length > 0 && this.enemies.length > 0) {
+      let hasNearEnemy = false;
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) <= 13.5) {
+          hasNearEnemy = true;
+          break;
+        }
+      }
+      if (hasNearEnemy) {
+        const prio = { set6: 4, set4: 3, platinum: 2, red: 1 };
+        let bestSk = null;
+        let bestP = -1;
+        for (let i = 0; i < p.activeGearSkills.length; i++) {
+          const sk = p.activeGearSkills[i];
+          const cd = (p.gearSkillCooldowns && p.gearSkillCooldowns[sk.id]) || 0;
+          if (cd > 0 && !this.gm.noCooldown) continue;
+          const pr = prio[sk.tier] || 0;
+          if (pr > bestP) {
+            bestP = pr;
+            bestSk = sk;
+          }
+        }
+        if (bestSk && this.castGearSkill(bestSk.id, true)) {
+          this._autoCastGap = 0.24;
+        }
+      }
     }
     if (p.hasteTimer > 0) {
       p.hasteTimer = Math.max(0, p.hasteTimer - dt);
@@ -1099,6 +1848,10 @@ class GameSession {
           color: 'rgba(56, 232, 255, 0.55)'
         });
       }
+    }
+    if (p.furyTimer > 0) {
+      p.furyTimer = Math.max(0, p.furyTimer - dt);
+      if (p.furyTimer <= 0) p.furyAtkMult = 1;
     }
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
@@ -1191,7 +1944,7 @@ class GameSession {
     this._updateBattleships(dt);
     this._updateHazards(dt);
     this._updatePickups(dt);
-    this._updateXpBlocks(dt);
+    this._updateLootDrops(dt);
     this._updateEffects(dt);
   }
 
@@ -1207,7 +1960,7 @@ class GameSession {
     const playerHigher = this.player.z > e.z + 0.65 && Math.hypot(this.player.x - e.x, this.player.y - e.y) < 4.5;
 
     if (needClimb || needHopWater || playerHigher) {
-      e.vz = MOB_JUMP_VZ;
+      e.vz = tuning.getTuning().physics.mobJumpVz;
       e.onGround = false;
       e.jumpCd = 0.65;
       this._burstParticles(e.x, e.y, e.z + 0.1, '#cbd5e1', 5);
@@ -1529,12 +2282,13 @@ class GameSession {
   _damagePlayer(amount) {
     const p = this.player;
     if (this.gm.godMode || p.invulnTimer > 0) return;
-    p.hp = Math.max(0, p.hp - amount);
-    p.invulnTimer = 0.65;
+    const reduced = Math.max(1, Math.round(amount * (1 - Math.min(0.65, p.damageReduce || 0))));
+    p.hp = Math.max(0, p.hp - reduced);
+    p.invulnTimer = tuning.getTuning().player.invulnDuration;
     p.hitFlash = 0.2;
     this._shake(8);
     this._sfx('playerHit');
-    this.addFloatingText(p.x, p.y, p.z + 1.6, `-${amount}`, '#f43f5e', 15);
+    this.addFloatingText(p.x, p.y, p.z + 1.6, `-${reduced}`, '#f43f5e', 15);
     if (p.hp <= 0 && !this._runRecorded) {
       this._runRecorded = true;
       this.state = 'gameover';
@@ -1576,10 +2330,6 @@ class GameSession {
         this._burstParticles(pr.x, pr.y, pr.z, pr.color, 5);
         this.projectiles.splice(i, 1);
         continue;
-      }
-
-      if (pr.kind === 'lotus' && Math.random() < 0.35) {
-        this._burstParticles(pr.x, pr.y, pr.z, Math.random() < 0.6 ? '#fde047' : '#e879f9', 1);
       }
 
       if (pr.fromPlayer && pr.kind === 'lotus') {
@@ -1729,7 +2479,7 @@ class GameSession {
 
   _updatePickups(dt) {
     const p = this.player;
-    const magnetRange = this.gm.fullMagnet ? 50 : 3.6;
+    const magnetRange = this.gm.fullMagnet ? 50 : Math.max(1, tuning.getTuning().physics.pickupMagnetRange || 3.6);
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const pk = this.pickups[i];
       pk.life -= dt;
@@ -1760,8 +2510,7 @@ class GameSession {
       }
       if (dist < 0.75) {
         this._sfx('pickup');
-        if (pk.type === 'xp') this.gainXp(pk.value);
-        else if (pk.type === 'gold') {
+        if (pk.type === 'gold') {
           p.gold += pk.value;
           this.addFloatingText(p.x, p.y, p.z + 1.5, `+${pk.value} 💎`, '#4ade80', 13);
         } else if (pk.type === 'hp') {
@@ -1806,12 +2555,12 @@ class GameSession {
       case 'levelup':
         this.gainXp(p.xpToNext);
         break;
-      case 'draft':
-        this.openUpgradeDraft();
-        break;
       case 'resetcd':
         for (const k of Object.keys(p.skillCooldowns)) p.skillCooldowns[k] = 0;
-        this.toast('⏱️ 所有技能冷却已刷新');
+        if (p.gearSkillCooldowns) {
+          for (const k of Object.keys(p.gearSkillCooldowns)) p.gearSkillCooldowns[k] = 0;
+        }
+        this.toast('⏱️ 所有技能与装备冷却已刷新');
         break;
       case 'maxskills':
         for (const k of Object.keys(p.skillLevels)) p.skillLevels[k] = 5;
@@ -1854,10 +2603,58 @@ class GameSession {
         }
         break;
       }
-      case 'spawn-xpblocks':
-        this._spawnXpBlocksAround(10, 2.2, 7.5);
-        this.toast('🟩 已在附近山丘刷出 10 个经验方块！');
+      case 'spawn-loot': {
+        const tiers = ['green', 'blue', 'purple', 'orange', 'red', 'platinum'];
+        for (let i = 0; i < tiers.length; i++) {
+          const ang = (Math.PI * 2 * i) / tiers.length;
+          const wx = p.x + Math.cos(ang) * 4.0;
+          const wy = p.y + Math.sin(ang) * 4.0;
+          const gz = this.world.getGroundZ(wx, wy);
+          const item = i >= 4 || i % 2 === 0
+            ? generateEquipment(tiers[i], this.dangerLevel)
+            : generateConsumable(tiers[i]);
+          this._spawnLootDrop(wx, wy, gz, item, true);
+        }
+        this.toast('🌈 已在周围刷出 绿/蓝/紫/橙/红/白金 六色光柱装备！');
         break;
+      }
+      case 'spawn-red-loot': {
+        for (let i = 0; i < 3; i++) {
+          const ang = (Math.PI * 2 * i) / 3;
+          const wx = p.x + Math.cos(ang) * 3.4;
+          const wy = p.y + Math.sin(ang) * 3.4;
+          const gz = this.world.getGroundZ(wx, wy);
+          this._spawnLootDrop(wx, wy, gz, generateEquipment('red', this.dangerLevel), true);
+        }
+        this.toast('🔴 已刷出 3 件特效神话红装（附带专属主动技）！');
+        break;
+      }
+      case 'spawn-platinum-loot': {
+        for (let i = 0; i < 3; i++) {
+          const ang = (Math.PI * 2 * i) / 3;
+          const wx = p.x + Math.cos(ang) * 3.6;
+          const wy = p.y + Math.sin(ang) * 3.6;
+          const gz = this.world.getGroundZ(wx, wy);
+          this._spawnLootDrop(wx, wy, gz, generateEquipment('platinum', this.dangerLevel), true);
+        }
+        this.toast('🤍 已刷出 3 件白金色至尊特效装！');
+        break;
+      }
+      case 'spawn-platinum-set': {
+        const setIds = Object.keys(PLATINUM_SETS);
+        const chosenId = setIds[this._gmSetToggle % setIds.length];
+        this._gmSetToggle++;
+        const pieces = generatePlatinumSet(chosenId, this.dangerLevel);
+        for (let i = 0; i < pieces.length; i++) {
+          const ang = (Math.PI * 2 * i) / pieces.length;
+          const wx = p.x + Math.cos(ang) * 3.8;
+          const wy = p.y + Math.sin(ang) * 3.8;
+          const gz = this.world.getGroundZ(wx, wy);
+          this._spawnLootDrop(wx, wy, gz, pieces[i], true);
+        }
+        this.toast(`👑 已刷出整套白金六件套【${PLATINUM_SETS[chosenId].name}】！`);
+        break;
+      }
       case 'killall':
         for (const e of [...this.enemies]) this._applyDamageToEnemy(e, 999999);
         this.enemies = [];
@@ -1879,10 +2676,10 @@ class GameSession {
         this._sfx('portal');
         this.enemies = [];
         this.projectiles = [];
-        this.xpBlocks = [];
+        this.lootDrops = [];
         this.world.spawnChestNear(4.5, -3.5);
         this._spawnSurroundWave(this.getDifficulty().initialSpawn);
-        this._spawnXpBlocksAround(28, 3.0, 20.0);
+        this._spawnStarterLoot();
         this._emit({
           type: 'worldReset',
           seed: this.world.seed,
@@ -1928,11 +2725,73 @@ class GameSession {
   consumeEvents() {
     const evts = this.pendingEvents;
     this.pendingEvents = [];
+    this._tickSfx.clear();
+    this._tickParticles = 0;
     return evts;
   }
 
-  getSnapshot() {
+  getSnapshot(includeInventory = true) {
     const p = this.player;
+    const playerSnap = {
+      x: r2(p.x),
+      y: r2(p.y),
+      z: r2(p.z),
+      vz: r2(p.vz),
+      groundZ: r2(p.groundZ),
+      onGround: p.onGround,
+      squash: r2(p.squash),
+      facingLeft: p.facingLeft,
+      radius: p.radius,
+      hp: Math.ceil(p.hp),
+      maxHp: p.maxHp,
+      level: p.level,
+      gold: p.gold,
+      kills: p.kills,
+      baseSpeed: p.baseSpeed,
+      moveSpeedMult: p.moveSpeedMult,
+      baseDamage: p.baseDamage,
+      attackSpeedMult: p.attackSpeedMult,
+      cdrMult: p.cdrMult,
+      critChance: p.critChance,
+      lifeOnKill: p.lifeOnKill,
+      damageReduce: p.damageReduce,
+      gearPower: p.gearPower,
+      furyTimer: r2(p.furyTimer),
+      furyAtkMult: p.furyAtkMult,
+      maxJumps: p.maxJumps,
+      fanTimer: r2(p.fanTimer),
+      fanBaseCd: p.fanBaseCd,
+      fanCdMult: p.fanCdMult,
+      fanCount: p.fanCount,
+      lotusPierce: p.lotusPierce,
+      maxInventory: p.maxInventory,
+      invVersion: p.invVersion || 1,
+      aimX: r2(p.aimX),
+      aimY: r2(p.aimY),
+      moving: p.moving,
+      hasteTimer: r2(p.hasteTimer),
+      invulnTimer: r2(p.invulnTimer),
+      hitFlash: r2(p.hitFlash),
+      skillCooldowns: {
+        blink: r2(p.skillCooldowns.blink),
+        haste: r2(p.skillCooldowns.haste),
+        nova: r2(p.skillCooldowns.nova),
+        lance: r2(p.skillCooldowns.lance),
+        meteor: r2(p.skillCooldowns.meteor),
+        battleship: r2(p.skillCooldowns.battleship)
+      },
+      skillLevels: { ...p.skillLevels },
+      autoCastGearSkills: p.autoCastGearSkills !== false,
+      gearSkillCooldowns: Object.fromEntries(
+        Object.entries(p.gearSkillCooldowns || {}).map(([k, v]) => [k, r2(v)])
+      )
+    };
+    if (includeInventory) {
+      playerSnap.equipment = p.equipment;
+      playerSnap.inventory = p.inventory;
+      playerSnap.activeGearSkills = p.activeGearSkills || [];
+      playerSnap.activeSets = p.activeSets || [];
+    }
     return {
       seed: this.world.seed,
       planetId: this.planetId,
@@ -1941,30 +2800,7 @@ class GameSession {
       dangerLevel: this.dangerLevel,
       nextBossKills: this.nextBossKills,
       gm: { ...this.gm },
-      player: {
-        ...p,
-        x: r2(p.x),
-        y: r2(p.y),
-        z: r2(p.z),
-        vz: r2(p.vz),
-        groundZ: r2(p.groundZ),
-        squash: r2(p.squash),
-        aimX: r2(p.aimX),
-        aimY: r2(p.aimY),
-        hasteTimer: r2(p.hasteTimer),
-        invulnTimer: r2(p.invulnTimer),
-        hitFlash: r2(p.hitFlash),
-        fanTimer: r2(p.fanTimer),
-        skillCooldowns: {
-          blink: r2(p.skillCooldowns.blink),
-          haste: r2(p.skillCooldowns.haste),
-          nova: r2(p.skillCooldowns.nova),
-          lance: r2(p.skillCooldowns.lance),
-          meteor: r2(p.skillCooldowns.meteor),
-          battleship: r2(p.skillCooldowns.battleship)
-        },
-        skillLevels: { ...p.skillLevels }
-      },
+      player: playerSnap,
       enemies: this.enemies.map((e) => ({
         id: e.id,
         type: e.type,
@@ -2042,16 +2878,22 @@ class GameSession {
         groundZ: r2(pk.groundZ),
         type: pk.type
       })),
-      xpBlocks: this.xpBlocks.map((xb) => ({
-        x: r2(xb.x),
-        y: r2(xb.y),
-        z: r2(xb.z),
-        groundZ: r2(xb.groundZ),
-        tier: xb.tier,
-        spriteId: xb.spriteId,
-        color: xb.color,
-        scale: xb.scale,
-        phase: r2(xb.phase)
+      lootDrops: this.lootDrops.map((d) => ({
+        id: d.id,
+        x: r2(d.x),
+        y: r2(d.y),
+        z: r2(d.z),
+        groundZ: r2(d.groundZ),
+        phase: r2(d.phase),
+        kind: d.item.kind,
+        rarity: d.item.rarity,
+        rarityShort: d.item.rarityShort,
+        color: d.item.color,
+        beamColor: d.item.beamColor,
+        beamH: d.item.beamH,
+        beamW: d.item.beamW,
+        icon: d.item.icon,
+        name: d.item.name
       })),
       battleships: this.battleships.map((s) => ({
         id: s.id,
@@ -2075,8 +2917,7 @@ class GameSession {
           firing: b.firing,
           seed: r2(b.seed)
         }))
-      })),
-      draftOptions: this.draftOptions.map(({ apply, ...meta }) => meta)
+      }))
     };
   }
 }

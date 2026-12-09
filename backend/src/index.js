@@ -19,10 +19,11 @@ const frontendDir = path.join(__dirname, '..', '..', 'frontend');
 app.use(express.static(frontendDir));
 
 const server = http.createServer(app);
-attachWebSocketServer(server);
+app.locals.wsController = attachWebSocketServer(server);
 
 server.listen(PORT, () => {
   console.log(`[roguelike-25d-backend] HTTP + WebSocket server listening on http://localhost:${PORT}`);
-  console.log(`[roguelike-25d-backend] REST API: http://localhost:${PORT}/api/health`);
+  console.log(`[roguelike-25d-backend] Game Frontend: http://localhost:${PORT}/`);
+  console.log(`[roguelike-25d-backend] Admin Backoffice: http://localhost:${PORT}/admin.html`);
   console.log(`[roguelike-25d-backend] WebSocket: ws://localhost:${PORT}/ws`);
 });

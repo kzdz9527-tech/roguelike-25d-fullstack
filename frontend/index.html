@@ -3,120 +3,245 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>大肥鱼方块深渊 · 2.5D Roguelike</title>
+  <title>大肥鱼 · 星际方块深渊</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div id="game-root">
     <canvas id="game-canvas"></canvas>
 
-    <!-- Top-Left Hero Status HUD -->
-    <div id="hud-top-left" class="hud-panel">
-      <div class="hero-header">
-        <div class="level-badge" id="hud-level">Lv.1</div>
-        <div class="hero-meta">
-          <div class="hero-title">🐋 大肥鱼</div>
-          <div class="floor-info" id="hud-biome">❄️ 冰雪星球 · 海拔 0m</div>
+    <!-- Top-Left Hero Unit Frame + Loot Pickup Feed -->
+    <div id="hud-left-stack" class="hud-left-stack">
+      <div id="hud-top-left" class="hero-unit-frame">
+      <div class="hero-unit-main">
+        <div class="hero-portrait-wrap">
+          <div class="hero-portrait-ring">
+            <img src="assets/hero_fish.png" alt="大肥鱼" class="hero-portrait-img" />
+          </div>
+          <div class="level-crest" id="hud-level">Lv.1</div>
+        </div>
+
+        <div class="hero-vitals-col">
+          <div class="hero-identity-row">
+            <span class="hero-title">大肥鱼</span>
+            <span class="floor-info" id="hud-biome">冰雪星球 · 海拔 0m</span>
+          </div>
+
+          <div class="vital-bar hp-vital">
+            <div class="vital-track">
+              <div class="bar-fill hp-fill" id="hud-hp-bar" style="width: 100%"></div>
+              <div class="vital-ticks"></div>
+              <div class="vital-overlay">
+                <span class="vital-tag">生命</span>
+                <span class="vital-val tabular" id="hud-hp-text">150 / 150</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="vital-bar power-vital">
+            <div class="vital-track power-track">
+              <div class="bar-fill xp-fill" id="hud-xp-bar" style="width: 0%"></div>
+            </div>
+            <div class="power-caption">
+              <span>装备战力</span>
+              <span class="tabular" id="hud-xp-text">战力 0 · 已穿 0/6</span>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="bar-group">
-        <div class="bar-label">
-          <span>❤️ 生命值</span>
-          <span id="hud-hp-text">150 / 150</span>
+      <div class="stats-strip">
+        <div class="stat-cell" title="绿宝石">
+          <svg class="stat-svg gem" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 1.5L13.5 6L8 14.5L2.5 6L8 1.5Z" stroke="currentColor" stroke-width="1.4" fill="currentColor" fill-opacity="0.22"/>
+            <path d="M2.5 6H13.5M8 1.5L5.8 6L8 14.5L10.2 6L8 1.5Z" stroke="currentColor" stroke-width="1"/>
+          </svg>
+          <b class="tabular" id="hud-gold">0</b>
         </div>
-        <div class="bar-track hp-track">
-          <div class="bar-fill hp-fill" id="hud-hp-bar" style="width: 100%"></div>
+        <div class="stat-cell" title="击败敌军">
+          <svg class="stat-svg kill" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3 13L12.5 3.5M9.5 3.5H12.5V6.5M3.5 9.5L6.5 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <b class="tabular" id="hud-kills">0</b>
+        </div>
+        <div class="stat-cell" title="基础攻击力">
+          <svg class="stat-svg atk" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 1.5L9.8 6.2L14.5 8L9.8 9.8L8 14.5L6.2 9.8L1.5 8L6.2 6.2L8 1.5Z" stroke="currentColor" stroke-width="1.3" fill="currentColor" fill-opacity="0.22"/>
+          </svg>
+          <b class="tabular" id="hud-atk">28</b>
+        </div>
+        <div class="stat-cell" title="移动速度">
+          <svg class="stat-svg spd" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2 5.5H10.5C12 5.5 13 4.5 13 3.4C13 2.3 12 1.6 10.8 1.8M2 9H12.5C13.8 9 14.5 9.9 14.5 11C14.5 12.1 13.6 13 12.3 13M2 12.2H8.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <b class="tabular" id="hud-spd">100%</b>
         </div>
       </div>
 
-      <div class="bar-group">
-        <div class="bar-label">
-          <span>✨ 经验值</span>
-          <span id="hud-xp-text">0 / 80</span>
-        </div>
-        <div class="bar-track xp-track">
-          <div class="bar-fill xp-fill" id="hud-xp-bar" style="width: 0%"></div>
-        </div>
+        <div id="active-buffs" class="buffs-row"></div>
       </div>
-
-      <div class="stats-row">
-        <span class="stat-pill" title="绿宝石">💎 <b id="hud-gold">0</b></span>
-        <span class="stat-pill" title="击杀数">💀 <b id="hud-kills">0</b></span>
-        <span class="stat-pill" title="攻击力">⚔️ <b id="hud-atk">28</b></span>
-        <span class="stat-pill" title="移动速度">💨 <b id="hud-spd">100%</b></span>
-      </div>
-
-      <div id="active-buffs" class="buffs-row"></div>
+      <div id="loot-feed" class="loot-feed" aria-live="polite"></div>
     </div>
 
-    <!-- Top-Center World Status, Boss Bar & Toasts -->
+    <!-- Top-Center World Crest Banner, Boss Bar & Notifications -->
     <div id="hud-top-center">
-      <div id="wave-banner" class="wave-banner">🌍 无尽方块世界 · 危险度 Lv.1 · 附近怪物: 0</div>
+      <div class="wave-banner-wrap">
+        <span class="crest-wing left"></span>
+        <div id="wave-banner" class="wave-banner tabular">冰雪星球 · 标准怪潮 · 敌军 0 / 52</div>
+        <span class="crest-wing right"></span>
+      </div>
+
       <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
-        <div class="boss-name" id="boss-name">监守巨像</div>
+        <div class="boss-header">
+          <span class="boss-diamond"></span>
+          <div class="boss-name" id="boss-name">深渊领主</div>
+          <span class="boss-diamond"></span>
+        </div>
         <div class="boss-track">
           <div class="boss-fill" id="boss-hp-bar" style="width: 100%"></div>
+          <div class="boss-ticks"></div>
         </div>
       </div>
+
       <div id="toast-container"></div>
     </div>
 
-    <!-- Top-Right Minimap & Controls -->
+    <!-- Top-Right Compact Command Dock & Tactical Radar -->
     <div id="hud-top-right">
       <div class="top-btn-row">
-        <span id="conn-badge" class="conn-badge connecting">🟡 连接后端中...</span>
-        <button id="btn-planet-map" class="top-btn planet-btn" title="返回宇宙星图切换星球">🪐 星球</button>
-        <button id="btn-gm-toggle" class="top-btn gm-btn" title="打开/关闭 GM 面板 (F1 / ~ / G)">
-          🛠️ GM 面板 <kbd>F1</kbd>
+        <button id="btn-bag-toggle" class="top-pill-btn bag-btn" title="装备与背包 (B / I)">
+          <svg class="btn-svg" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <path d="M6.2 5.5V4.4C6.2 3.1 7.2 2.2 9 2.2C10.8 2.2 11.8 3.1 11.8 4.4V5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            <rect x="3" y="5.5" width="12" height="10" rx="2.4" stroke="currentColor" stroke-width="1.5" fill="currentColor" fill-opacity="0.14"/>
+            <path d="M3.5 9.5H14.5M8 9.5V11.2H10V9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <span>背包</span>
+          <span id="bag-badge" class="bag-badge tabular">0</span>
+          <kbd class="mini-kbd">B</kbd>
         </button>
-        <button id="btn-pause" class="top-btn" title="暂停/继续 (P / Esc)">⏸️ 暂停</button>
-        <button id="btn-mute" class="top-btn" title="音效开关 (M)">🔊</button>
+
+        <button id="btn-planet-map" class="top-icon-btn planet-btn" title="返回宇宙星图切换星球">
+          <svg class="btn-svg" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <circle cx="9" cy="9" r="4.4" stroke="currentColor" stroke-width="1.5" fill="currentColor" fill-opacity="0.18"/>
+            <ellipse cx="9" cy="9" rx="7.6" ry="2.6" transform="rotate(-24 9 9)" stroke="currentColor" stroke-width="1.35"/>
+          </svg>
+        </button>
+
+        <button id="btn-help-toggle" class="top-icon-btn" title="操作指南 (H)">
+          <svg class="btn-svg" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <circle cx="9" cy="9" r="6.8" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M7.1 7.1C7.1 6 8 5.2 9.1 5.2C10.2 5.2 11 5.9 11 6.9C11 7.8 10.4 8.3 9.5 8.8C9.1 9 9 9.4 9 10" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/>
+            <circle cx="9" cy="12.5" r="0.9" fill="currentColor"/>
+          </svg>
+        </button>
+
+        <button id="btn-gm-toggle" class="top-icon-btn gm-btn" title="GM 控制台 (F1 / ~ / G)">
+          <svg class="btn-svg" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <path d="M3 5H15M3 9H15M3 13H15" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            <circle cx="6.5" cy="5" r="1.6" fill="#090e1a" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="11.5" cy="9" r="1.6" fill="#090e1a" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="7.5" cy="13" r="1.6" fill="#090e1a" stroke="currentColor" stroke-width="1.4"/>
+          </svg>
+        </button>
+
+        <a href="admin.html" target="_blank" class="top-icon-btn" title="打开数值与参数配置后台">
+          <svg class="btn-svg" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <circle cx="9" cy="9" r="2.6" stroke="currentColor" stroke-width="1.45"/>
+            <path d="M9 2.2V4M9 14V15.8M2.2 9H4M14 9H15.8M4.2 4.2L5.5 5.5M12.5 12.5L13.8 13.8M13.8 4.2L12.5 5.5M5.5 12.5L4.2 13.8" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/>
+          </svg>
+        </a>
+
+        <button id="btn-pause" class="top-icon-btn" title="暂停战斗 (P / Esc)">
+          <svg class="btn-svg" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <rect x="4.5" y="3.5" width="3.2" height="11" rx="1" fill="currentColor"/>
+            <rect x="10.3" y="3.5" width="3.2" height="11" rx="1" fill="currentColor"/>
+          </svg>
+        </button>
+
+        <button id="btn-mute" class="top-icon-btn" title="音效开关 (M)">
+          <svg class="btn-svg" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <path d="M3 7.2H6L9.8 4V14L6 10.8H3V7.2Z" stroke="currentColor" stroke-width="1.4" fill="currentColor" fill-opacity="0.18" stroke-linejoin="round"/>
+            <path d="M12.4 6.6C13.3 7.4 13.8 8.1 13.8 9C13.8 9.9 13.3 10.6 12.4 11.4M14.4 4.8C15.7 6 16.3 7.4 16.3 9C16.3 10.6 15.7 12 14.4 13.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+          </svg>
+        </button>
       </div>
 
-      <div class="minimap-card hud-panel">
+      <div class="minimap-card">
         <div class="minimap-header">
-          <span>🗺️ 世界雷达</span>
-          <span id="minimap-coords">0, 0</span>
+          <div class="minimap-status-left">
+            <span id="conn-badge" class="conn-dot connecting" title="正在连接后端..."></span>
+            <span id="minimap-coords" class="tabular">0, 0 · H1</span>
+          </div>
+          <span id="hud-fps-badge" class="fps-readout tabular" title="实时渲染帧率">60 FPS</span>
         </div>
-        <canvas id="minimap-canvas" width="156" height="156"></canvas>
+
+        <div class="minimap-viewport">
+          <span class="radar-north">N</span>
+          <canvas id="minimap-canvas" width="156" height="156"></canvas>
+          <span class="radar-corner tl"></span>
+          <span class="radar-corner tr"></span>
+          <span class="radar-corner bl"></span>
+          <span class="radar-corner br"></span>
+        </div>
+
         <div class="minimap-legend">
-          <span><i class="dot dot-player"></i>你</span>
-          <span><i class="dot dot-xp"></i>经验块</span>
-          <span><i class="dot dot-mob"></i>怪</span>
+          <span><i class="dot dot-player"></i>自身</span>
+          <span><i class="dot dot-xp"></i>光柱</span>
+          <span><i class="dot dot-mob"></i>敌军</span>
           <span><i class="dot dot-chest"></i>宝箱</span>
         </div>
       </div>
 
-      <div class="controls-mini">
-        <span><kbd>WASD</kbd> 全图移动</span>
-        <span><kbd>Space</kbd> 跳跃上格子</span>
-        <span><kbd>左键</kbd>/<kbd>J</kbd> 发射1朵金莲</span>
-        <span><kbd>右键</kbd>/<kbd>K</kbd> 扇形多莲散射</span>
-        <span><kbd>1-5</kbd> 瞬移/加速/主动技</span>
-        <span><kbd>6</kbd>/<kbd>R</kbd> 召唤星际战舰大招</span>
-        <span><kbd>F1</kbd>/<kbd>~</kbd>/<kbd>G</kbd> GM与难度</span>
+      <!-- On-Demand Controls Popover (toggled via ? button or H) -->
+      <div id="controls-popover" class="controls-popover hidden" role="dialog" aria-label="操作指南">
+        <div class="popover-head">
+          <span>操作指南</span>
+          <button id="btn-help-close" class="icon-btn" type="button" title="关闭">✕</button>
+        </div>
+        <div class="controls-list">
+          <div class="ctrl-row"><kbd>W A S D</kbd><span>八向自由移动</span></div>
+          <div class="ctrl-row"><kbd>Space</kbd><span>跳跃 / 二段跳攀登高台</span></div>
+          <div class="ctrl-row"><kbd>左键 / J</kbd><span>发射金莲单射</span></div>
+          <div class="ctrl-row"><kbd>右键 / K</kbd><span>扇形莲雨 + 紫轨斩击</span></div>
+          <div class="ctrl-row"><kbd>1 – 5</kbd><span>释放主动技能</span></div>
+          <div class="ctrl-row"><kbd>6 / R</kbd><span>召唤星际战舰轨道轰炸</span></div>
+          <div class="ctrl-row"><kbd>B / I</kbd><span>打开装备与背包</span></div>
+          <div class="ctrl-row"><kbd>P / Esc</kbd><span>暂停菜单</span></div>
+          <div class="ctrl-row"><kbd>F1 / G</kbd><span>GM 调试面板</span></div>
+        </div>
       </div>
     </div>
 
-    <!-- Bottom Minecraft Hotbar-Style Skill Bar -->
+    <!-- Bottom Sculpted ARPG Skill Hotbar + Equipped Red/Platinum Auto-Cast Skill Strip -->
     <div id="skill-bar-container">
-      <div id="skill-bar" class="skill-bar"></div>
+      <div id="gear-skill-strip" class="gear-skill-strip hidden">
+        <button id="btn-autocast-toggle" class="autocast-pill on" type="button" title="切换红装/白金装/套装主动技自动释放 (T)">
+          <span class="autocast-dot"></span>
+          <span id="autocast-label">自动施法: 开</span>
+          <kbd class="mini-kbd">T</kbd>
+        </button>
+        <div id="gear-skill-bar" class="gear-skill-bar"></div>
+      </div>
+      <div class="skill-dock-wrap">
+        <div class="dock-wing left"></div>
+        <div id="skill-bar" class="skill-bar"></div>
+        <div class="dock-wing right"></div>
+      </div>
     </div>
 
-    <!-- Draggable GM Console -->
+    <!-- Draggable GM Console (Cohesive Obsidian-Gold Tactical Drawer) -->
     <aside id="gm-panel" class="gm-panel hidden">
       <div class="gm-header" id="gm-drag-handle">
-        <div class="gm-title">🛠️ GM 创世控制台</div>
+        <div class="gm-title">GM 创世控制台</div>
         <div class="gm-header-actions">
-          <span class="gm-badge" id="gm-fps">60 FPS</span>
+          <span class="gm-badge tabular" id="gm-fps">60 FPS</span>
           <button id="btn-gm-close" class="icon-btn" title="关闭 (F1 / ~)">✕</button>
         </div>
       </div>
 
       <div class="gm-body">
         <section class="gm-section">
-          <div class="gm-section-title">🎚️ 难度档位（大跨度实时切换）</div>
+          <div class="gm-section-title">难度档位 · 实时切换</div>
           <div id="gm-difficulty-grid" class="gm-diff-grid"></div>
           <div id="gm-diff-info" class="gm-diff-info"></div>
         </section>
@@ -137,19 +262,19 @@
         <section class="gm-section">
           <div class="gm-section-title">属性倍率</div>
           <div class="gm-slider-row">
-            <span>移速倍率 <b id="gm-val-spd">1.0x</b></span>
+            <span>移速倍率 <b class="tabular" id="gm-val-spd">1.0x</b></span>
             <input type="range" id="gm-slider-spd" min="0.5" max="4" step="0.1" value="1" />
           </div>
           <div class="gm-slider-row">
-            <span>伤害倍率 <b id="gm-val-dmg">1.0x</b></span>
+            <span>伤害倍率 <b class="tabular" id="gm-val-dmg">1.0x</b></span>
             <input type="range" id="gm-slider-dmg" min="0.5" max="20" step="0.5" value="1" />
           </div>
           <div class="gm-slider-row">
-            <span>攻速倍率 <b id="gm-val-aspd">1.00x</b></span>
+            <span>攻速倍率 <b class="tabular" id="gm-val-aspd">1.00x</b></span>
             <input type="range" id="gm-slider-aspd" min="0.5" max="5" step="0.25" value="1" />
           </div>
           <div class="gm-slider-row">
-            <span>时间流速 <b id="gm-val-time">1.00x</b></span>
+            <span>时间流速 <b class="tabular" id="gm-val-time">1.00x</b></span>
             <input type="range" id="gm-slider-time" min="0.25" max="2.5" step="0.25" value="1" />
           </div>
         </section>
@@ -157,53 +282,115 @@
         <section class="gm-section">
           <div class="gm-section-title">角色与技能</div>
           <div class="gm-btn-grid">
-            <button class="gm-action-btn" data-gm="heal">❤️ 瞬间满血</button>
-            <button class="gm-action-btn" data-gm="levelup">⬆️ 立即升级</button>
-            <button class="gm-action-btn" data-gm="draft">🃏 弹三选一</button>
-            <button class="gm-action-btn" data-gm="resetcd">⏱️ 刷新冷却</button>
-            <button class="gm-action-btn" data-gm="maxskills">✨ 技能满级</button>
-            <button class="gm-action-btn danger" data-gm="summon-ship">🚀 召唤星舰</button>
-            <button class="gm-action-btn" data-gm="gold">💎 +1000宝石</button>
+            <button class="gm-action-btn" data-gm="heal">瞬间满血</button>
+            <button class="gm-action-btn" data-gm="levelup">立即升级</button>
+            <button class="gm-action-btn" data-gm="resetcd">刷新冷却</button>
+            <button class="gm-action-btn" data-gm="maxskills">技能满级</button>
+            <button class="gm-action-btn danger" data-gm="summon-ship">召唤星舰</button>
+            <button class="gm-action-btn" data-gm="gold">+1000 宝石</button>
           </div>
         </section>
 
         <section class="gm-section">
-          <div class="gm-section-title">像素怪物刷怪与传送</div>
+          <div class="gm-section-title">怪物刷怪与星球跃迁</div>
           <div class="gm-btn-grid">
-            <button class="gm-action-btn" data-gm="spawn-pack">🎭 四面刷16怪</button>
-            <button class="gm-action-btn" data-gm="spawn-creeper">💥 刷自爆怪×3</button>
-            <button class="gm-action-btn" data-gm="spawn-skeleton">🏹 刷远程射手×3</button>
-            <button class="gm-action-btn" data-gm="spawn-enderman">🟣 刷瞬移怪×2</button>
-            <button class="gm-action-btn" data-gm="spawn-blaze">🔥 刷弹幕法师×2</button>
-            <button class="gm-action-btn accent" data-gm="spawn-xpblocks">🟩 刷10经验块</button>
-            <button class="gm-action-btn accent" data-gm="spawn-chest">📦 刷宝箱</button>
-            <button class="gm-action-btn danger" data-gm="spawn-boss">👹 召唤大Boss</button>
-            <button class="gm-action-btn danger" data-gm="killall">💥 秒杀全怪</button>
-            <button class="gm-action-btn accent" data-gm="planet-ice">❄️ 冰雪星球</button>
-            <button class="gm-action-btn accent" data-gm="planet-lava">🌋 岩浆星球</button>
-            <button class="gm-action-btn accent" data-gm="planet-jungle">🌿 丛林星球</button>
-            <button class="gm-action-btn accent" data-gm="planet-desert">🏜️ 沙漠星球</button>
-            <button class="gm-action-btn accent" data-gm="planet-ocean">🌊 水星球</button>
+            <button class="gm-action-btn" data-gm="spawn-pack">四面刷 16 怪</button>
+            <button class="gm-action-btn" data-gm="spawn-creeper">自爆怪 ×3</button>
+            <button class="gm-action-btn" data-gm="spawn-skeleton">远程射手 ×3</button>
+            <button class="gm-action-btn" data-gm="spawn-enderman">瞬移怪 ×2</button>
+            <button class="gm-action-btn" data-gm="spawn-blaze">弹幕法师 ×2</button>
+            <button class="gm-action-btn accent" data-gm="spawn-loot">六色光柱装备</button>
+            <button class="gm-action-btn danger" data-gm="spawn-red-loot">特效红装 ×3</button>
+            <button class="gm-action-btn accent" data-gm="spawn-platinum-loot">白金特效装 ×3</button>
+            <button class="gm-action-btn accent" data-gm="spawn-platinum-set">白金六件套</button>
+            <button class="gm-action-btn accent" data-gm="spawn-chest">生成宝箱</button>
+            <button class="gm-action-btn danger" data-gm="spawn-boss">召唤大 Boss</button>
+            <button class="gm-action-btn danger" data-gm="killall">秒杀全怪</button>
+            <button class="gm-action-btn accent" data-gm="planet-ice">冰雪星球</button>
+            <button class="gm-action-btn accent" data-gm="planet-lava">岩浆星球</button>
+            <button class="gm-action-btn accent" data-gm="planet-jungle">丛林星球</button>
+            <button class="gm-action-btn accent" data-gm="planet-desert">沙漠星球</button>
+            <button class="gm-action-btn accent" data-gm="planet-ocean">沧水星球</button>
           </div>
         </section>
 
         <section class="gm-section">
           <div class="gm-section-title">世界重置</div>
           <div class="gm-btn-grid">
-            <button class="gm-action-btn" data-gm="reset-multipliers">🔄 重置倍率</button>
-            <button class="gm-action-btn danger" data-gm="restart">🔁 重建新世界</button>
+            <button class="gm-action-btn" data-gm="reset-multipliers">重置倍率</button>
+            <button class="gm-action-btn danger" data-gm="restart">重建新世界</button>
           </div>
         </section>
       </div>
     </aside>
 
-    <!-- Roguelike 3-Choice Upgrade Modal -->
-    <div id="upgrade-modal" class="modal-backdrop hidden">
-      <div class="modal-card upgrade-modal-card">
-        <div class="modal-eyebrow">✨ 附魔台赐福 · 选择一项强化</div>
-        <h2 class="modal-title">力量觉醒</h2>
-        <div id="upgrade-choices" class="upgrade-choices"></div>
-        <div class="modal-hint">点击卡牌或按数字键 <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> 选择</div>
+    <!-- Formal Pause Menu Modal -->
+    <div id="pause-modal" class="modal-backdrop hidden">
+      <div class="modal-card pause-card">
+        <div class="modal-eyebrow">COMBAT PAUSED</div>
+        <h2 class="modal-title">战斗暂停</h2>
+        <div id="pause-meta" class="pause-meta tabular">冰雪星球 · 已存活 00:00</div>
+        <div class="pause-actions">
+          <button id="btn-pause-resume" class="primary-cta">继续战斗</button>
+          <button id="btn-pause-bag" class="secondary-cta">装备与背包</button>
+          <button id="btn-pause-planets" class="secondary-cta">返回星图</button>
+          <button id="btn-pause-restart" class="ghost-cta">重新开始</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Formal Equipment & Backpack Character Sheet Modal -->
+    <div id="bag-modal" class="modal-backdrop bag-backdrop hidden">
+      <div class="modal-card bag-modal-card">
+        <div class="bag-header">
+          <div class="bag-title-group">
+            <span class="bag-title">装备与行囊</span>
+            <span id="bag-power-badge" class="bag-power-badge tabular">总战力 0</span>
+            <span id="bag-cap-badge" class="bag-cap-badge tabular">背包 0 / 40</span>
+          </div>
+          <div class="bag-header-actions">
+            <button id="btn-auto-equip" class="bag-tool-btn primary">一键最强</button>
+            <button id="btn-salvage-low" class="bag-tool-btn warn">分解绿/蓝</button>
+            <button id="btn-bag-close" class="icon-btn" title="关闭 (B / I)">✕</button>
+          </div>
+        </div>
+
+        <div class="bag-body">
+          <div class="bag-left-col">
+            <div class="bag-hero-banner">
+              <div class="bag-hero-avatar">
+                <img src="assets/hero_fish.png" alt="大肥鱼" />
+              </div>
+              <div class="bag-hero-info">
+                <div class="bag-hero-name">大肥鱼</div>
+                <div class="bag-hero-sub" id="bag-hero-power">当前战力 0</div>
+              </div>
+            </div>
+
+            <div class="bag-section-title">已穿戴装备 · 点击卸下</div>
+            <div id="equip-slots-grid" class="equip-slots-grid"></div>
+            <div id="bag-sets-panel" class="bag-sets-panel hidden"></div>
+            <div class="bag-section-title" style="margin-top: 12px;">角色属性总览</div>
+            <div id="bag-stats-summary" class="bag-stats-summary"></div>
+          </div>
+
+          <div class="bag-right-col">
+            <div class="bag-filter-row">
+              <button class="bag-filter-btn active" data-bag-filter="all">全部</button>
+              <button class="bag-filter-btn" data-bag-filter="equip">装备</button>
+              <button class="bag-filter-btn" data-bag-filter="item">道具</button>
+              <span class="bag-rarity-legend">
+                <i class="leg-green">精良</i>
+                <i class="leg-blue">稀有</i>
+                <i class="leg-purple">史诗</i>
+                <i class="leg-orange">传说</i>
+                <i class="leg-red">神话</i>
+                <i class="leg-platinum">至尊</i>
+              </span>
+            </div>
+            <div id="bag-inventory-grid" class="bag-inventory-grid"></div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -212,61 +399,61 @@
       <div id="galaxy-stage" class="galaxy-stage">
         <canvas id="galaxy-canvas"></canvas>
 
-        <!-- Minimal Transparent Floating Top Bar -->
+        <!-- Minimal Refined Floating Top Bar -->
         <header class="galaxy-top-bar">
           <div class="galaxy-brand">
-            <div class="galaxy-eyebrow">COSMIC 5-PLANET VOXEL ROGUELIKE</div>
+            <div class="galaxy-eyebrow">COSMIC VOXEL ARPG · FIVE WORLDS</div>
             <h1 class="galaxy-title">大肥鱼 · 星际方块深渊</h1>
           </div>
 
           <div class="galaxy-top-controls">
             <div class="galaxy-name-field">
-              <label for="player-name-input">冒险者昵称</label>
+              <label for="player-name-input">冒险者</label>
               <input id="player-name-input" type="text" maxlength="20" value="大肥鱼" placeholder="输入昵称" />
             </div>
             <button id="btn-galaxy-lb" class="galaxy-lb-btn" type="button" aria-expanded="false" aria-controls="leaderboard-popover">
-              🏆 战绩榜
+              <svg class="btn-svg" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                <path d="M5 3H13V7.2C13 9.5 11.2 11.2 9 11.2C6.8 11.2 5 9.5 5 7.2V3Z" stroke="currentColor" stroke-width="1.4" fill="currentColor" fill-opacity="0.18"/>
+                <path d="M5 4.6H2.8C2.8 6.8 3.6 8 5 8.2M13 4.6H15.2C15.2 6.8 14.4 8 13 8.2M9 11.2V14.2M6.2 14.5H11.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+              </svg>
+              <span>战绩榜</span>
             </button>
           </div>
         </header>
 
         <!-- Sleek Floating Leaderboard Popover -->
-        <div id="leaderboard-popover" class="leaderboard-popover hidden" role="dialog" aria-label="后端战绩排行榜">
+        <div id="leaderboard-popover" class="leaderboard-popover hidden" role="dialog" aria-label="战绩排行榜">
           <div class="lb-popover-header">
-            <span class="lb-title">🏆 后端战绩排行榜</span>
+            <span class="lb-title">星域战绩排行榜</span>
             <button id="btn-galaxy-lb-close" class="icon-btn" type="button" title="关闭">✕</button>
           </div>
           <div id="leaderboard-list" class="lb-list"></div>
         </div>
 
-        <!-- Subtle 1-Line Bottom Controls Hint -->
+        <!-- Clean Minimal Bottom Cue -->
         <footer class="galaxy-bottom-hint">
-          <span class="hint-lead">点击任意旋转星球跃迁降落</span>
-          <span class="hint-sep">|</span>
-          <span><kbd>WASD</kbd> 移动</span>
-          <span><kbd>Space</kbd> 跳跃</span>
-          <span><kbd>左键</kbd>/<kbd>J</kbd> 金莲</span>
-          <span><kbd>右键</kbd>/<kbd>K</kbd> 莲雨</span>
-          <span><kbd>1-5</kbd> 技能</span>
-          <span><kbd>6</kbd>/<kbd>R</kbd> 星舰大招</span>
-          <span><kbd>F1</kbd>/<kbd>G</kbd> GM</span>
+          <span class="hint-line"></span>
+          <span class="hint-lead">点击任意旋转星球开启跃迁降落</span>
+          <span class="hint-sep">·</span>
+          <span>移动鼠标环视星海</span>
+          <span class="hint-line"></span>
         </footer>
       </div>
     </div>
 
-    <!-- Game Over Overlay -->
+    <!-- Formal Battle Summary / Game Over Overlay -->
     <div id="gameover-modal" class="modal-backdrop hidden">
       <div class="modal-card gameover-card">
-        <div class="modal-eyebrow danger-text">你阵亡了</div>
-        <h2 class="modal-title">方块世界等待你的归来</h2>
+        <div class="modal-eyebrow danger-text">BATTLE SUMMARY</div>
+        <h2 class="modal-title">征途暂歇</h2>
         <div id="gameover-stats" class="gameover-stats"></div>
         <div class="lb-box">
-          <div class="lb-title">🏆 战绩排行榜（已自动存档至后端）</div>
+          <div class="lb-title">星域战绩排行榜</div>
           <div id="gameover-leaderboard" class="lb-list"></div>
         </div>
         <div class="gameover-actions">
-          <button id="btn-restart-game" class="primary-cta">🔁 重生再战</button>
-          <button id="btn-gameover-planets" class="secondary-cta">🪐 切换星球</button>
+          <button id="btn-restart-game" class="primary-cta">再战本星</button>
+          <button id="btn-gameover-planets" class="secondary-cta">返回星图</button>
         </div>
       </div>
     </div>

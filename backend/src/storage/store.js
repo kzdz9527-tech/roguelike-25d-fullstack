@@ -83,9 +83,14 @@ function updateProfile(patch) {
   return next;
 }
 
+function clearRuns() {
+  writeJson(RUNS_FILE, []);
+}
+
 module.exports = {
   getRuns,
   addRun,
+  clearRuns,
   getProfile,
   updateProfile
 };

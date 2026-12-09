@@ -278,7 +278,7 @@
       if (!this.canvas || !this.ctx) return;
       const w = Math.max(320, window.innerWidth || 1280);
       const h = Math.max(240, window.innerHeight || 720);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = 1;
 
       if (this.w === w && this.h === h && this.dpr === dpr && this._bgCanvas) {
         return;

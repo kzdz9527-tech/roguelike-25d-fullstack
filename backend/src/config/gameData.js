@@ -1,3 +1,6 @@
+const { RARITIES, EQUIP_SLOTS, PLATINUM_SETS } = require('./lootData');
+const tuning = require('./tuning');
+
 const DIFFICULTIES = [
   {
     id: 'relaxed',
@@ -316,8 +319,9 @@ const UPGRADE_POOL = [
     rarityLabel: '普通',
     desc: '金莲射击与所有技能伤害永久 +25%，莲花爆炸半径扩大。',
     apply(session) {
-      session.player.baseDamage = Math.round(session.player.baseDamage * 1.25);
+      session.player.rawDamage = Math.round(session.player.rawDamage * 1.25);
       session.player.lotusBlastRadius += 0.18;
+      session.recalcPlayerStats();
     }
   },
   {
@@ -328,8 +332,9 @@ const UPGRADE_POOL = [
     rarityLabel: '普通',
     desc: '左键单莲射速 +28%，右键扇形散射冷却缩短 15%。',
     apply(session) {
-      session.player.attackSpeedMult *= 1.28;
+      session.player.rawAttackSpeedMult *= 1.28;
       session.player.fanCdMult *= 0.85;
+      session.recalcPlayerStats();
     }
   },
   {
@@ -340,7 +345,8 @@ const UPGRADE_POOL = [
     rarityLabel: '传说',
     desc: '右键【扇形莲花】发射数量 +2 朵，覆盖更广的扇形弹幕！',
     apply(session) {
-      session.player.fanCount += 2;
+      session.player.rawFanCount += 2;
+      session.recalcPlayerStats();
     }
   },
   {
@@ -351,7 +357,8 @@ const UPGRADE_POOL = [
     rarityLabel: '史诗',
     desc: '左键与右键发射的每一朵金莲穿透次数 +2，轻松洞穿尸潮！',
     apply(session) {
-      session.player.lotusPierce += 2;
+      session.player.rawLotusPierce += 2;
+      session.recalcPlayerStats();
     }
   },
   {
@@ -362,7 +369,8 @@ const UPGRADE_POOL = [
     rarityLabel: '普通',
     desc: '最大生命值 +50，并立即恢复 60 点生命值。',
     apply(session) {
-      session.player.maxHp += 50;
+      session.player.rawMaxHp += 50;
+      session.recalcPlayerStats();
       session.player.hp = Math.min(session.player.maxHp, session.player.hp + 60);
     }
   },
@@ -374,7 +382,8 @@ const UPGRADE_POOL = [
     rarityLabel: '史诗',
     desc: '所有技能冷却时间永久缩减 18%（可叠加）。',
     apply(session) {
-      session.player.cdrMult *= 0.82;
+      session.player.rawCdrMult *= 0.82;
+      session.recalcPlayerStats();
     }
   },
   {
@@ -397,7 +406,8 @@ const UPGRADE_POOL = [
     desc: '【2 迅捷加速】等级 +1：持续时间 +1.5 秒，常驻移速 +12%。',
     apply(session) {
       session.player.skillLevels.haste += 1;
-      session.player.moveSpeedMult *= 1.12;
+      session.player.rawMoveSpeedMult *= 1.12;
+      session.recalcPlayerStats();
     }
   },
   {
@@ -441,8 +451,9 @@ const UPGRADE_POOL = [
     rarityLabel: '传说',
     desc: '暴击率 +18%，每次击杀恢复 7 点生命值。',
     apply(session) {
-      session.player.critChance = Math.min(0.85, session.player.critChance + 0.18);
-      session.player.lifeOnKill += 7;
+      session.player.rawCritChance = Math.min(0.85, session.player.rawCritChance + 0.18);
+      session.player.rawLifeOnKill += 7;
+      session.recalcPlayerStats();
     }
   },
   {
@@ -464,7 +475,8 @@ const UPGRADE_POOL = [
     rarityLabel: '史诗',
     desc: '获得额外空中跳跃次数（可二段跳/多段跳），轻松飞跃怪群与高台！',
     apply(session) {
-      session.player.maxJumps += 1;
+      session.player.rawMaxJumps += 1;
+      session.recalcPlayerStats();
     }
   }
 ];
@@ -487,9 +499,14 @@ function getClientConfig() {
     BIOMES,
     SKILLS,
     ENEMY_TYPES,
+    RARITIES,
+    EQUIP_SLOTS,
+    PLATINUM_SETS,
     UPGRADE_POOL: UPGRADE_POOL.map(({ apply, ...meta }) => meta)
   };
 }
+
+tuning.registerTables({ DIFFICULTIES, SKILLS, ENEMY_TYPES, RARITIES });
 
 module.exports = {
   DIFFICULTIES,

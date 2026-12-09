@@ -1,5 +1,6 @@
 const express = require('express');
 const { getClientConfig } = require('../config/gameData');
+const tuning = require('../config/tuning');
 const store = require('../storage/store');
 
 const router = express.Router();
@@ -40,6 +41,51 @@ router.put('/profile', (req, res) => {
   if (typeof body.muted === 'boolean') allowed.muted = body.muted;
   const updated = store.updateProfile(allowed);
   res.json({ profile: updated });
+});
+
+// ============ ADMIN / LIVE TUNING BACKOFFICE API ============
+
+router.get('/admin/tuning', (_req, res) => {
+  res.json({
+    tuning: tuning.getTuning(),
+    defaults: tuning.getDefaults(),
+    meta: getClientConfig()
+  });
+});
+
+router.put('/admin/tuning', (req, res) => {
+  const patch = req.body || {};
+  const updated = tuning.updateTuning(patch);
+  res.json({ ok: true, tuning: updated });
+});
+
+router.post('/admin/tuning/reset', (req, res) => {
+  const section = req.body && typeof req.body.section === 'string' ? req.body.section : null;
+  const updated = tuning.resetTuning(section);
+  res.json({ ok: true, tuning: updated });
+});
+
+router.get('/admin/sessions', (req, res) => {
+  const wsCtrl = req.app.locals.wsController;
+  res.json({
+    uptimeSec: Math.round(process.uptime()),
+    sessions: wsCtrl ? wsCtrl.getActiveSessionsSummary() : []
+  });
+});
+
+router.post('/admin/sessions/action', (req, res) => {
+  const wsCtrl = req.app.locals.wsController;
+  const { action, sessionId } = req.body || {};
+  if (!action || typeof action !== 'string') {
+    return res.status(400).json({ ok: false, error: 'Missing action' });
+  }
+  const affected = wsCtrl ? wsCtrl.runActionOnSessions(action, sessionId || null) : 0;
+  res.json({ ok: true, affected });
+});
+
+router.delete('/admin/runs', (_req, res) => {
+  store.clearRuns();
+  res.json({ ok: true });
 });
 
 module.exports = router;
